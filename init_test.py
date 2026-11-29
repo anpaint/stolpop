@@ -195,7 +195,8 @@ class GlidingFlight(om.ExplicitComponent):
 # NOTE: Add Stability Derivatives Here if Wanted
 
 # model.add_subsystem("ovlsolver", OVLGroup(geom_file="aircraft.avl", output_stability_derivs=True, output_con_surf_derivs=True))
-geo_in = "geom_files/rectangle.avl" 
+# geo_in = "geom_files/rectangle.avl" 
+geo_in = r"C:\Users\apain\Desktop\AEROSP 588\project\stolpop\geom_files\rectangle.avl"
 
 
 model = om.Group()
