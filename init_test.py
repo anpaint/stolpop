@@ -124,18 +124,23 @@ class MassProperties(om.ExplicitComponent):
 
 # Going to Code Gliding Example Right Now, Change into Landing and Takeoff Class
 
-class GlidingFlight(om.ExplicitComponent):
+class TotalDistance(om.ExplicitComponent):
+    def initialize(self):
+        self.options.declare("thrust", default = 1000.0, desc = "Static Thrust [N]")
+        self.options.declare("mu_roll", default = 0.05, desc = "Rolling Resistance No Brakes (Hard Turf)")
+        self.options.declare("mu_brake", default = 0.4, desc = "Rolling Resistance w/ Brakes (Hard Turf)")
+
     def setup(self):
         self.add_input("weight", desc="weight of the aircraft", units="N")
-        self.add_input("CL", desc="lift coefficient of the aircraft")
+        self.add_input("CL_Max", desc="Maximum lift coefficient of the aircraft")
         self.add_input("CD", desc="drag coefficient")
         self.add_input("Sref", desc="planform area", units="m**2")
 
         # TODO: Add AR and K into this equation, calculate them in the Geometry Parametrization Class Above
-        self.add_input("AR", val=100, desc="Aspect Ratio")
         self.add_input("K", val=1.225, desc="Efficiency Factor")
 
-        self.add_input("height", val=100, desc="height of the glider from the ground", units="m")
+        # self.add_input("height", val=100, desc="height of the glider from the ground", units="m")
+
         self.add_input("density_air", val=1.225, desc="density of air you are gliding in", units="kg/m**3")
 
         self.add_output("total_distance", desc="Combined Distance of Landing and Takeoff Rolls")
@@ -143,27 +148,27 @@ class GlidingFlight(om.ExplicitComponent):
         self.declare_partials("*", "*", method="cs")
 
     def compute(self, inputs, outputs):
-        cl = inputs["CL"]
+        cl_max = inputs["CL_Max"] # This needs to be clmax
         cd = inputs["CD"]
+        K = inputs["K"]
         rho = inputs["density_air"]
         weight = inputs["weight"]
         Sref = inputs["Sref"]
 
-        # Set Ground Rolling Resistance and Gravity -> Hard Turf
-        mu = 0.05
+        # Given Parameters
+        T = self.options["thrust"]
+        mu = self.options["mu_roll"]
+        mu_b = self.options["mu_brake"]
         g = 9.81
 
         # Calculate Stall speed and Set VTO as 1.1*Vstall
-        Vstall = np.sqrt((2*weight) / (rho*Sref*cl))
+        Vstall = np.sqrt((2*weight) / (rho*Sref*cl_max))
         VTO  = 1.1*Vstall
-
-        # Set Thrust for Given Engine 
-        T = 1000 # [N] NOTE : Can move this outside of function
 
         # Calculate KT and KA coefficients
         # TODO: 
         KT = T / weight  - mu
-        KA = rho / (2*(weight/Sref)) * (mu*cl - cd - K*cl**2)
+        KA = rho / (2*(weight/Sref)) * (mu*cl_max - cd - K*cl_max**2)
 
         # Calculate Ground Roll - Vi = 0
         Sg = (1/(2*g*KA)) * np.log((KT+KA*VTO**2) / KT)
@@ -172,19 +177,16 @@ class GlidingFlight(om.ExplicitComponent):
         # Calculate Takeoff Distance --> Function of Stall Speed and rolling coefficient 
         # NOTE : Might Want to Change this to a margin above stall
         G = 0 # Zero Gradient --> Assume Flat Field
-        Sb = Vstall**2 / (2*g*(mu+G))
+        Sb = Vstall**2 / (2*g*(mu_b+G))
 
 
-        # Total Landing and Takeoff Distance 
-        dist = Sg + Sb
-        # TODO: Change This to Distance Outputs
-        outputs["distance"] = Sg + Sb
-        # outputs["duration"] = duration
+
+        outputs["total_distance"] = Sg + Sb
+
 
         # I don't know what this is doing so just leaving TODO for now 
-
-        if not self.under_approx:
-            print("L/D", cl / cd, "glide_angle", np.rad2deg(theta), "duration", duration)
+        # if not self.under_approx:
+        #     print("L/D", cl / cd, "glide_angle", np.rad2deg(theta), "duration", duration)
 
 
 # glide-end
@@ -236,11 +238,11 @@ model.connect("mass_props.x_cg", ["ovlsolver.X cg"]) # May Error Here
 model.connect("mass_props.area", ["ovlsolver.Sref"])
 
 # TODO: Change this when changing glide to TO/L
-model.add_subsystem("glide", GlidingFlight())
-model.connect("mass_props.weight",["glide.weight"])
-model.connect("mass_props.area"  ,["glide.Sref"])
-model.connect("ovlsolver.CL", ["glide.CL"])
-model.connect("ovlsolver.CD", ["glide.CD"])
+model.add_subsystem("dist", TotalDistance())
+model.connect("mass_props.weight",["dist.weight"])
+model.connect("mass_props.area"  ,["dist.Sref"])
+model.connect("ovlsolver.CL", ["dist.CL"])
+model.connect("ovlsolver.CD", ["dist.CD"])
 
 model.add_subsystem("differ_aincs", Differencer())
 model.connect("geom_dvs.aincs", "differ_aincs.input_vec")
@@ -249,7 +251,7 @@ model.connect("geom_dvs.aincs", "differ_aincs.input_vec")
 model.add_design_var("geom_param.c/4_sweep"  , lower = 0.0, upper = 3.0 )
 model.add_design_var("geom_param.taper_ratio", lower = 0.1, upper = 1.0 )
 model.add_design_var("geom_param.root_chord" , lower = 0.5, upper = 4.0 )
-model.add_design_var("ovlsolver.Wing:aincs",   lower = -15, upper = 15)
+model.add_design_var("geom_dvs.aincs",   lower = -15, upper = 15)
 
 # Constraints
 model.add_constraint("ovlsolver.Cm", equals = 0.0, scaler = 1e2)
@@ -260,7 +262,7 @@ model.add_constraint("differ_aincs.diff_vec", upper = 0.0, linear = True) # Twis
 # this spiral parameter makes the problem harder to solve but more realistic
 # model.add_constraint("ovlsolver.spiral parameter", lower=1.0, scaler=1e0)
 
-model.add_objective("glide.duration", scaler = -1e-3)
+model.add_objective("dist.total_distance", scaler = -1e-2)
 
 prob = om.Problem(model)
 
