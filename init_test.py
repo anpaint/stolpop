@@ -238,7 +238,7 @@ model.connect("mass_props.x_cg", ["ovlsolver.X cg"]) # May Error Here
 model.connect("mass_props.area", ["ovlsolver.Sref"])
 
 # TODO: Change this when changing glide to TO/L
-model.add_subsystem("dist", TotalDistance())
+model.add_subsystem("dist", TotalDistance(thrust = 10))
 model.connect("mass_props.weight",["dist.weight"])
 model.connect("mass_props.area"  ,["dist.Sref"])
 model.connect("ovlsolver.CL", ["dist.CL"])
