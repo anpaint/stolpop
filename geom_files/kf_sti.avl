@@ -36,73 +36,48 @@ ANGLE
 
 SECTION
 #Xle  Yle  Zle  |  Chord   Ainc   Nspan   Sspace
-0.0    0.0    0    1.410     0.0   
-NACA
-0012
-CONTROL
-#surface gain xhinge hvec SgnDup
-Elevator -1.00 0.0 0 1 0 1.00
-
-
-SECTION
-#Xle  Yle  Zle  |  Chord   Ainc   Nspan   Sspace
-0.0    0.6095    0    1.410     0.0   
-NACA
-0012
-
-CONTROL
-#surface gain xhinge hvec SgnDup
-Elevator -1.00 0.0 0 1 0 1.00
-
-
-SECTION
-#Xle  Yle  Zle  |  Chord   Ainc   Nspan   Sspace
-0.0    1.219  0   1.410     0.0   
-NACA
-0012
-
-CONTROL
-#surface gain xhinge hvec SgnDup
-Elevator -1.00 0.0 0 1 0 1.00
-
-SECTION
-#Xle  Yle  Zle  |  Chord   Ainc   Nspan   Sspace
-0.0    1.8285   0    1.410     0.0   
+0.0    0.0      0    1.410     0.0
 NACA
 0012
 
 SECTION
-#Xle  Yle  Zle  |  Chord   Ainc   Nspan   Sspace
-0.0   2.438   0.0    1.410     0.0   
-NACA
-0012
-
-
-SECTION
-#Xle  Yle  Zle  |  Chord   Ainc   Nspan   Sspace
-0.0    3.047    0   1.410     0.0   
+0.0    0.6095   0    1.410     0.0
 NACA
 0012
 
 SECTION
-#Xle  Yle  Zle  |  Chord   Ainc   Nspan   Sspace
-0.0    3.657   0    1.410     0.0   
+0.0    1.219    0    1.410     0.0
 NACA
 0012
 
 SECTION
-#Xle  Yle  Zle  |  Chord   Ainc   Nspan   Sspace
-0.0    4.266    0   1.410     0.0   
+0.0    1.8285   0    1.410     0.0
 NACA
 0012
 
 SECTION
-#Xle  Yle  Zle  |  Chord   Ainc   Nspan   Sspace
-0.0    4.876    0    1.410     0.0   
+0.0    2.438    0    1.410     0.0
 NACA
 0012
 
+SECTION
+0.0    3.047    0    1.410     0.0
+NACA
+0012
 
+SECTION
+0.0    3.657    0    1.410     0.0
+NACA
+0012
 
+SECTION
+0.0    4.266    0    1.410     0.0
+NACA
+0012
+
+SECTION
+0.0    4.876    0    1.410     0.0
+NACA
+0012
 
 # -- END OF FILE --
