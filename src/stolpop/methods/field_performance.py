@@ -15,6 +15,7 @@ class FieldPerformance(om.ExplicitComponent):
 
 
     def setup(self):
+        
         # Structure and Environmental Inputs
         self.add_input("weight", desc="weight of the aircraft", units="N")
         self.add_input("density_air", val=1.225, desc="density of air you are gliding in", units="kg/m**3")
