@@ -23,24 +23,30 @@ class GeometryParametrizationComp(om.ExplicitComponent):
     def setup(self):
         # Input Variables
         self.add_input("yles_in", shape_by_conn = True, desc = "Baseline y leading edge coords")
-        self.add_input("root_chord", val = 1.0, desc = "Baseline Root Chord")
-        self.add_input("c/4_sweep", val = 0.0, desc = "Shear Sweep")
+        self.add_input("root_chord", val = 1.410, desc = "Baseline Root Chord")
+        self.add_input("c/4_sweep", val = 0.0, units = "deg", desc = "C/4 Sweep Angle")
         self.add_input("taper_ratio", val = 1.0, desc = "Wing Taper Ratio")
         self.add_input("dihedral", val = 0.0, desc = "Wing Dihedral")
+        # NOTE: Adding in Span for Ground Effect K Term
+        self.add_input("b", val = 10, units = "m", desc = "Wing Span")
 
         # Output Variables
         self.add_output("xles_out", copy_shape = "yles_in", desc = "Transformed xyz Leading Edge Coords")
         self.add_output("zles_out", copy_shape = "yles_in", desc = "Transformed xyz Leading Edge Coords")
+        self.add_output("yles_out", copy_shape = "yles_in", units = "m", desc = "Scaled Y Leading Edge Coords")
         self.add_output("chords_out", copy_shape = "yles_in", desc = "Transformed Chord Array")
         self.add_output("span", units = "m", desc = "Wing Span")
-        
         self.declare_partials("*", "*", method = "cs")
                                                 # ^ Pretty sure complex step
     def compute(self, inputs, outputs):
         # Extract inputs
-        yles = inputs["yles_in"]
-        span = yles[-1]
-        relative_span = yles/span
+        yles_in = inputs["yles_in"]
+        y0 = yles_in[0]
+        relative_span = (yles_in - y0) / (yles_in[-1]-y0)
+
+        # Cut to Half Span to Match b
+        yles = y0 + relative_span*inputs["b"]/2.0
+
         chord_root = inputs["root_chord"]
 
         # Apply Taper
@@ -50,23 +56,29 @@ class GeometryParametrizationComp(om.ExplicitComponent):
         zles = inputs["dihedral"] * relative_span
 
         # Get c/4 sweep
-        outputs["xles_out"] = inputs["c/4_sweep"] * relative_span + (chord_root - chords)/4
-        # Define Rest of Outputs
+        sweep_rad = inputs["c/4_sweep"] * np.pi / 180.0
+        outputs["yles_out"] = yles
+        outputs["xles_out"] = np.tan(sweep_rad) * (yles - yles[0]) + (chord_root - chords) / 4        # Define Rest of Outputs
         outputs["zles_out"] = zles
         outputs["chords_out"] = chords
-        outputs["span"] = yles[-1] - yles[0]
+        outputs["span"] = 2*(yles[-1] - yles[0]) # Output Full span
+        
 #---------------------------------------------
 # Mass Property Class
 class MassProperties(om.ExplicitComponent):
 
     def initialize(self):
         self.options.declare("density", types =float, default = 1.0, desc = "volume density of material (kg/m**3)")
+        self.options.declare("tail_mass", default = 5.5, desc = "Tail Structur mass [kg]") # TODO: Come back to this and get a better Value
+        self.options.declare("tail_x", default = 4.0, desc = "Tail CG x Position [m]") # Again may need to get a better value
+
     def setup(self):
         # Inputs
         self.add_input("xles",  shape_by_conn = True, desc = "Baseline X LE Coords", units = "m")
         self.add_input("yles",  shape_by_conn = True, desc = "Baseline Y LE Coords", units = "m")
         self.add_input("chords",shape_by_conn = True, desc = "Chord Distribution", units = "m")
-
+        self.add_input("x_cg_offset", val = 0.0, units = "m", desc = "CG offset for SM Constraint")
+       
         self.add_output("x_cg"  ,desc = "xposition of cg in axis of xles coords", units = "m")
         self.add_output("weight",desc = "estimated weight of airplane", units = "N")
         self.add_output("area"  ,desc ="Planform Area", units = "m**2")
@@ -114,7 +126,7 @@ class MassProperties(om.ExplicitComponent):
             m = (x2-x1)/dy # change in xles per span
             A = m+f*s
             B = x1+f*c1
-            # Idk where the fuck this comes from but probably fine for now
+            # NOTE: Remove this Later - Idk where the fuck this comes from but probably fine for now
             xcg_numerator += (
                 density
                 * t
@@ -129,16 +141,17 @@ class MassProperties(om.ExplicitComponent):
                 )
             )
         x_cg = xcg_numerator / mass
-        if not self.under_approx:
-            print("Weight ", mass * g, "x_cg", x_cg)
+        # if not self.under_approx:
+        #     print("Weight ", mass * g, "x_cg", x_cg)
+        wing_mass = 2.0 * mass
+        m_tail = self.options["tail_mass"]
+        total = wing_mass+m_tail
+        outputs["weight"] = total*g
+        outputs["x_cg"] = (wing_mass * x_cg + m_tail * self.options["tail_x"]) / total + inputs["x_cg_offset"] # Now Accounting for tail
+        outputs["area"] = 2.0*planform_area
 
-        outputs["weight"] = mass * g
-        outputs["x_cg"] = x_cg
-        outputs["area"] = planform_area
 
-# TODO: Add Takeoff and Landing Constraint Here
-
-# Going to Code Gliding Example Right Now, Change into Landing and Takeoff Class
+#----------------------------------------------------------
 
 class TotalDistance(om.ExplicitComponent):
     def initialize(self):
@@ -146,8 +159,8 @@ class TotalDistance(om.ExplicitComponent):
         self.options.declare("mu_roll", default = 0.05, desc = "Rolling Resistance No Brakes (Hard Turf)")
         self.options.declare("mu_brake", default = 0.4, desc = "Rolling Resistance w/ Brakes (Hard Turf)")
         self.options.declare("alpha_ground", default=0.0, desc="Wing AoA on the ground [deg]")
-        self.options.declare("sym_factor", default=2.0,  desc="2 if the mesh is a half-wing with symmetry, else 1")
-
+        self.options.declare("e", default=0.85, desc="Span efficiency (fixed)")
+        self.options.declare("wing_height", default = 1.72, desc = "Height of Wing Above Ground")
 
     def setup(self):
         # Structure and Environmental Inputs
@@ -159,11 +172,10 @@ class TotalDistance(om.ExplicitComponent):
         self.add_input("CL", desc=" Lift coefficient of the aircraft")
         self.add_input("CD", desc="drag coefficient")
         self.add_input("Sref", desc="planform area", units="m**2")
-        self.add_input("span", desc="Wing Span", units="m")
-        self.add_input("e", val = 0.9, desc = "Initial Spanwise Efficiency Coeff.")
-        self.add_input("CL_alpha", val=5.0, desc="dCL/dalpha from AVL [1/rad]")
+        # self.add_input("e", val = 0.9, desc = "Initial Spanwise Efficiency Coeff.")
+        # self.add_input("CL_alpha", val=5.0, desc="dCL/dalpha from AVL [1/rad]")
         self.add_input("alpha", val=0.0, units = "deg", desc="AoA of the AVL run")
-
+        self.add_input("span", units = "m", desc = "Wing Span" )
 
         self.add_output("total_distance", desc="Combined Distance of Landing and Takeoff Rolls", units = "m")
         self.add_output("CD0", desc = "Zero Lift Drag Coefficient")
@@ -173,11 +185,11 @@ class TotalDistance(om.ExplicitComponent):
 
     def compute(self, inputs, outputs):
         cl_max = inputs["CL_Max"] # This needs to be clmax
-        cl_alpha = inputs["CL_alpha"]
+        # cl_alpha = inputs["CL_alpha"]
         alpha_avl = inputs["alpha"]
         cl = inputs["CL"]
         cd = inputs["CD"]
-        e = inputs["e"]
+        e = self.options["e"]
         b = inputs["span"]
         rho = inputs["density_air"]
         weight = inputs["weight"]
@@ -188,24 +200,31 @@ class TotalDistance(om.ExplicitComponent):
         mu = self.options["mu_roll"]
         mu_b = self.options["mu_brake"]
         g = 9.81
-        sym = self.options["sym_factor"]
         alpha_g = self.options["alpha_ground"]
-
+        h = self.options["wing_height"]
         # Calculate Stall speed and Set VTO as 1.1*Vstall
 
         Vstall = np.sqrt((2*weight) / (rho*Sref*cl_max))
         VTO  = 1.1*Vstall
 
+        # Assuming Fixed e --> NOTE: Compare Optimized Results to this
+        AR = b**2 / Sref
+        cl_alpha = 2*np.pi*AR / (2 + np.sqrt(4 + AR**2))   # Helmbold, per rad
+        
+        
         # Calculate K and Cl at Ground
         clg = cl+cl_alpha * (alpha_g-alpha_avl) * np.pi / 180.0 # Check this
-        AR = (sym*b) **2 / (sym* Sref)
+
+        # Ground Effect Model from VT Archive
+        phi = 1 - 2*e / np.pi * np.log(1 + ((np.pi*b) / (8*h))**2 )
         K = 1.0 / (np.pi * e * AR)
 
+        Kg = phi*K
         # Calculate 
         CD0 = cd - K*cl**2 # Backed Out from AVL Run
 
         KT = T / weight  - mu
-        KA = rho / (2*(weight/Sref)) * (mu*clg - CD0 - K*clg**2)
+        KA = rho / (2*(weight/Sref)) * (mu*clg - CD0 - Kg*clg**2)
 
         # Calculate Ground Roll - Vi = 0
         Sg = (1/(2*g*KA)) * np.log((KT+KA*VTO**2) / KT)
@@ -245,25 +264,25 @@ class Range(om.ExplicitComponent):
 
         self.declare_partials("*", "*", method = "cs")
 
-        def compute(self, inputs, outputs):
-            cl = inputs["CL"]
-            cd = inputs["CD"]
-            We = inputs["weight"]
+    def compute(self, inputs, outputs):
+        cl = inputs["CL"]
+        cd = inputs["CD"]
+        We = inputs["weight"]
 
-            eta = self.options["prop_eff"]
-            ff  = self.options["fuel_fraction"]
-            sfc = self.options["sfc"]
-            g = 9.81
+        eta = self.options["prop_eff"]
+        ff  = self.options["fuel_frac"]
+        sfc = self.options["sfc"]
+        g = 9.81
 
-            # Assume L/D Estimation of CL/CD
-            LD = cl/cd  
-            W0 = We/(1.0-ff)
-            W1 = We
+        # Assume L/D Estimation of CL/CD
+        LD = cl/cd  
+        W0 = We/(1.0-ff)
+        W1 = We
 
-            cp = sfc*g
-            rng = (eta/cp)*LD*np.log(W0/W1)
-            outputs["range"] = rng
-            outputs["LD"] = LD
+        cp = sfc*g
+        rng = (eta/cp)*LD*np.log(W0/W1)
+        outputs["range"] = rng
+        outputs["LD"] = LD
 
 
 # NOTE: Add Stability Derivatives Here if Wanted
@@ -282,13 +301,13 @@ model.add_subsystem("mesh", OVLMeshReader(geom_file = geo_in))
 model.add_subsystem("geom_param", GeometryParametrizationComp())
 model.connect("mesh.Wing:yles", ["geom_param.yles_in"])
 
-# Need to Set Constant Density
-dens_const = 20.8
-model.add_subsystem("mass_props", MassProperties(density = dens_const))
-model.connect("geom_param.xles_out", ["mass_props.xles"])
-model.connect("mesh.Wing:yles", ["mass_props.yles"])
-model.connect("geom_param.chords_out", ["mass_props.chords"])
 
+# Need to Set Constant Density
+dens_const = 100.0 # Al is 2700 kg/m**2 but playing around to match mass
+model.add_subsystem("mass_props", MassProperties(density = dens_const))
+model.connect("geom_param.xles_out",   ["mass_props.xles"])
+model.connect("geom_param.yles_out",   ["mass_props.yles"])
+model.connect("geom_param.chords_out", ["mass_props.chords"])
 
 model.add_subsystem(
     "ovlsolver",
@@ -303,44 +322,57 @@ model.add_subsystem(
 )
 
 model.connect("geom_param.xles_out", ["ovlsolver.Wing:xles"])
+model.connect("geom_param.yles_out",   ["ovlsolver.Wing:yles"])
 model.connect("geom_param.zles_out", ["ovlsolver.Wing:zles"])
 model.connect("geom_param.chords_out", ["ovlsolver.Wing:chords"])
 model.connect("mass_props.x_cg", ["ovlsolver.X cg"]) # May Error Here
 model.connect("mass_props.area", ["ovlsolver.Sref"])
 
-# Connect Geom and OptVL to Objective
-model.add_subsystem("dist", TotalDistance(thrust = 3558))
+# Connect OptVL to Objective
+model.add_subsystem("dist", TotalDistance(thrust = 3558)) # 3558
 model.connect("mass_props.weight",["dist.weight"])
 model.connect("mass_props.area"  ,["dist.Sref"])
 model.connect("ovlsolver.CL", ["dist.CL"])
 model.connect("ovlsolver.CD", ["dist.CD"])
-model.connect("ovlsolver.dCL/dalpha", "dist.CL_alpha")
+# model.connect("ovlsolver.dCL/dalpha", "dist.CL_alpha")
+
 model.connect("ovlsolver.alpha", "dist.alpha")
 model.connect("geom_param.span", "dist.span")
-model.connect("ovlsolver.e", "dist.e")
+
+# model.connect("ovlsolver.e", "dist.e")
+
+# Connect Geometry
 model.add_subsystem("differ_aincs", Differencer())
 model.connect("geom_dvs.aincs", "differ_aincs.input_vec")
+
 # Connect Range Constraint
 model.add_subsystem("range_con", Range())
 model.connect("ovlsolver.CL", "range_con.CL")
 model.connect("ovlsolver.CD", "range_con.CD")
-model.connect("mass_props.weight", "range_calc.weight")
+model.connect("mass_props.weight", "range_con.weight")
 
 
 # Design Variables to Modify Planform And Twist
-model.add_design_var("geom_param.c/4_sweep"  , lower = 0.0, upper = 1.0 )
-model.add_design_var("geom_param.taper_ratio", lower = 0.1, upper = 1.0 )
-model.add_design_var("geom_param.root_chord" , lower = 0.5, upper = 4.0 )
-model.add_design_var("geom_dvs.aincs",   lower = -15, upper = 15)
+model.add_design_var("geom_param.c/4_sweep"  , lower = 0.0,   upper = 20 )
+model.add_design_var("geom_param.taper_ratio", lower = 0.1,   upper = 1.0 )
+model.add_design_var("geom_param.root_chord" , lower = 0.8,   upper = 4.0)
+model.add_design_var("ovlsolver.alpha",        lower = -5.0,  upper = 15.0)
+# model.add_design_var("ovlsolver.Htail.aincs",  lower = -10.0, upper = 10.0)
+model.add_design_var("geom_dvs.aincs",         lower = -15,   upper = 15)
+model.add_design_var("mass_props.x_cg_offset", lower= -0.8, upper = 0.4)
+model.add_design_var("geom_param.b", lower = 6.0, upper = 14.0)
+
 
 # Constraints
-model.add_constraint("ovlsolver.Cm", equals = 0.0, scaler = 1e2)
+# model.add_constraint("ovlsolver.Cm", equals = 0.0, scaler = 1e2)
 model.add_constraint("ovlsolver.static margin", upper = 0.3, lower = 0.1, scaler = 1e1)
-
 model.add_constraint("ovlsolver.CL", lower = 0.1, scaler = 1)
 model.add_constraint("differ_aincs.diff_vec", upper = 0.0, linear = True) # Twist Can Only Decrease
-model.add_constraint("range.range")
-model.add_objective("dist.total_distance", scaler = -1e-2)
+model.add_constraint("mass_props.area", lower = 13.75)
+model.add_constraint("range_con.range", lower = 740e3, scaler = 1e-6) # At least 400 nautical Miles = 740 km
+
+# Objective
+model.add_objective("dist.total_distance", scaler =5e-2)
 
 prob = om.Problem(model)
 
@@ -349,6 +381,7 @@ prob.driver.options["optimizer"] = "SLSQP"
 prob.driver.options["debug_print"] = ["desvars", "ln_cons", "nl_cons", "objs"]
 prob.driver.options["tol"] = 1e-6
 prob.driver.options["disp"] = True
+prob.driver.options["maxiter"] = 50        # cap each run
 
 prob.driver.add_recorder(om.SqliteRecorder("opt_history.sql"))
 
@@ -364,15 +397,33 @@ prob.setup(mode="rev")
 prob.driver.options["debug_print"] = []
 prob.driver.options["disp"] = False
 
-cl_max_values = np.linspace(1.0, 1.8, 9)
+cl_max_values = np.linspace(1.0, 1.8, 9) #[1.4] 
 results = []
 
+prob.set_val("geom_param.root_chord", 1.410)
 prob.run_model()   # one AVL solve at the initial design variable values
 
+yb = prob.get_val("mesh.Wing:yles")
+b0 = 2 * (yb[-1] - yb[0])
+prob.set_val("geom_param.b", b0)
+prob.run_model()
+
+print("range [km]:", prob.get_val("range_con.range")/1e3, " L/D:", prob.get_val("range_con.LD"))
+print("Cm:", prob.get_val("ovlsolver.Cm"), " SM:", prob.get_val("ovlsolver.static margin"), " CL:", prob.get_val("ovlsolver.CL"))
+
+prob.check_totals(
+    of=["dist.total_distance", "range_con.range", "ovlsolver.Cm",
+        "ovlsolver.static margin", "ovlsolver.CL"],
+    wrt=["geom_param.taper_ratio", "geom_param.root_chord", "geom_dvs.aincs"],
+    method="fd", form="central", step=1e-4, compact_print=True,
+)
+
+#------------------------------------------
 baseline = {
-    "yles":   prob.get_val("mesh.Wing:yles").copy(),
+    "yles":   prob.get_val("geom_param.yles_out").copy(),
     "xles":   prob.get_val("geom_param.xles_out").copy(),
     "chords": prob.get_val("geom_param.chords_out").copy(),
+    "x_cg":   prob.get_val("mass_props.x_cg").item()
 }
 os.makedirs("sweep_avl", exist_ok=True)
 
@@ -382,7 +433,10 @@ for clm in cl_max_values:
     files = glob.glob(os.path.join("opt_output_sweep", "*.avl"))
     latest = max(files, key=os.path.getmtime)
     shutil.copy(latest, f"sweep_avl/clmax_{clm:.2f}.avl")
-
+    print("SM:", prob.get_val("ovlsolver.static margin"), " Cm:", prob.get_val("ovlsolver.Cm"),
+      " CL:", prob.get_val("ovlsolver.CL"), " x_cg:", prob.get_val("mass_props.x_cg"),
+      " AR:", prob.get_val("geom_param.span")**2 / prob.get_val("mass_props.area"))
+    
     results.append({
         "CL_max": clm,
         "distance": prob.get_val("dist.total_distance").item(),
@@ -393,10 +447,12 @@ for clm in cl_max_values:
         "sweep": prob.get_val("geom_param.c/4_sweep").item(),
         "taper": prob.get_val("geom_param.taper_ratio").item(),
         "root_chord": prob.get_val("geom_param.root_chord").item(),
-        "yles": prob.get_val("mesh.Wing:yles").copy(),
+        "yles": prob.get_val("geom_param.yles_out").copy(),
         "xles": prob.get_val("geom_param.xles_out").copy(),
         "chords": prob.get_val("geom_param.chords_out").copy(),
         "aincs": prob.get_val("geom_dvs.aincs").copy(),
+        "span": prob.get_val("geom_param.span").item(),
+        "x_cg": prob.get_val("mass_props.x_cg").item(),
     })
 
     print(f"CL_max={clm:.2f}  distance={results[-1]['distance']:.1f} m")
@@ -418,6 +474,8 @@ fig, ax = plt.subplots(figsize=(8, 5))
 for r, col in zip(results, colors):
     ys, xs = planform_xy(r)
     ax.plot(ys, xs, color=col, label=f"CL_max={r['CL_max']:.2f}")
+    ax.plot(0, r["x_cg"], marker="*", ms=10, color=col, mec="k", ls="none")
+
 ys_b, xs_b = planform_xy(baseline)
 ax.plot(ys_b, xs_b, "k--", lw=2, label="Baseline")
 ax.set_xlabel("y [m]")
@@ -437,6 +495,8 @@ for ax, r in zip(axes.flat, results):
     ys, xs = planform_xy(r)
     ax.fill(ys, xs, alpha=0.3)
     ax.plot(ys, xs, color="k", lw=1)
+    ax.plot(0, r["x_cg"], marker="*", ms=10, color="r", mec="k", ls="none")
+
     ax.invert_yaxis()
     ax.set_aspect("equal")
     ax.set_title(

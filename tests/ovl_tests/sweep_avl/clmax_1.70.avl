@@ -8,9 +8,9 @@ Rectangle
 #IYsym   IZsym   Zsym
 0 0 0.0 
 #Sref    Cref    Bref
-0.9041388840730834 0.4 2.0 
+13.749999708671277 1.41 9.752 
 #Xref    Yref    Zref
-0.33 0.0 0.0 
+0.35 0.0 0.0 
 #CD0
 0.01 
 #===============================================================================
@@ -31,37 +31,28 @@ ANGLE
 #---------------------------------------
 SECTION
 #Xle      Yle      Zle      | Chord    Ainc     Nspan  Sspace
- 0.000000 0.000000 0.000000   0.821944 1.699699 
- CONTROL
-#surface   gain xhinge       hvec       SgnDup
- Elevator  -1.0 0.0 0.000000 1.000000 0.000000 1.0
+ 0.000000 0.000000 0.000000   0.982203 1.118363 
 SECTION
 #Xle      Yle      Zle      | Chord    Ainc     Nspan  Sspace
- 0.148117 0.250000 0.000000   0.729476 1.699699 
- CONTROL
-#surface   gain xhinge       hvec       SgnDup
- Elevator  -1.0 0.0 0.000000 1.000000 0.000000 1.0
+ 0.000048 0.875000 0.000000   0.982188 1.118025 
 SECTION
 #Xle      Yle      Zle      | Chord    Ainc     Nspan  Sspace
- 0.296234 0.500000 0.000000   0.637007 1.659771 
- CONTROL
-#surface   gain xhinge       hvec       SgnDup
- Elevator  -1.0 0.0 0.000000 1.000000 0.000000 1.0
+ 0.000096 1.750000 0.000000   0.982173 1.118024 
 SECTION
 #Xle      Yle      Zle      | Chord    Ainc     Nspan  Sspace
- 0.444352 0.750000 0.000000   0.544538 1.413725 
+ 0.000144 2.625000 0.000000   0.982158 1.118013 
 SECTION
 #Xle      Yle      Zle      | Chord    Ainc     Nspan  Sspace
- 0.592469 1.000000 0.000000   0.452069 1.205180 
+ 0.000192 3.500000 0.000000   0.982143 1.118011 
 SECTION
 #Xle      Yle      Zle      | Chord    Ainc     Nspan  Sspace
- 0.740586 1.250000 0.000000   0.359601 1.017118 
+ 0.000240 4.374282 0.000000   0.982128 1.117980 
 SECTION
 #Xle      Yle      Zle      | Chord    Ainc     Nspan  Sspace
- 0.888703 1.500000 0.000000   0.267132 0.874571 
+ 0.000289 5.250000 0.000000   0.982113 1.106024 
 SECTION
 #Xle      Yle      Zle      | Chord    Ainc     Nspan  Sspace
- 1.036820 1.750000 0.000000   0.174663 0.844757 
+ 0.000337 6.124282 0.000000   0.982098 1.080170 
 SECTION
 #Xle      Yle      Zle      | Chord    Ainc     Nspan  Sspace
- 1.184937 2.000000 0.000000   0.082194 0.820629 
+ 0.000385 7.000000 0.000000   0.982083 1.024225 
