@@ -2,6 +2,8 @@ import numpy as np
 import aerosandbox as asb
 import neuralfoil as nf
 from optvl import OVLSolver
+from methods.section_clmax import section_clmax
+from utilities.printout_formats import (row, header)
 
 
 def stall(
@@ -41,32 +43,7 @@ def stall(
         ("Elev",  "[deg]",   9,  ".3f"),
         ("Max CL/Clmax", "(strip)", 14, ".3f"),
     ]
-    def _header():
-        l1 = "# " + " | ".join(f"{c[0]:^{c[2]}}" for c in COLUMNS) + " |"
-        l2 = "# " + " | ".join(f"{c[1]:^{c[2]}}" for c in COLUMNS) + " |"
-        return "\n".join([RULE, l1, l2, RULE])
-    def _row(values):
-        cells = []
-        for (_, _, w, fmt), v in zip(COLUMNS, values):
-            cells.append(f"{v:>{w}{fmt}}" if np.isfinite(v) else f"{'----':>{w}}")
-        return "  " + "   ".join(cells)
 
-    # Sectional clmax function
-    def _section_clmax(coords, chords, Re_l, alpha_grid, nf_opts):
-        """
-        Batched Clmax of one airfoil shape at many chords. Returns array len(chords).
-        """
-
-        chords = np.asarray(chords, dtype=float)
-        alpha_cases = np.tile(alpha_grid, len(chords))
-        Re_cases = np.repeat(Re_l * chords, len(alpha_grid))
-        aero = nf.get_aero_from_coordinates(
-            coordinates=coords, alpha=alpha_cases, Re=Re_cases,
-            model_size=nf_opts["model_size"], n_crit=nf_opts["n_crit"],
-        )
-        cl = np.asarray(aero["CL"]).reshape(len(chords), len(alpha_grid))
-
-        return cl.max(axis=1)
 
     # Set Mach number
     ovl.set_parameter("Mach", Mach)
@@ -90,6 +67,7 @@ def stall(
     b = np.max(y)*2
     eta = np.abs(y) / (b/2)
     chords = strip0["chord"]
+    areas = strip0['area']
 
     # Get flapped sections
     flapped = (eta >= etas_flap[0]) & (eta <= etas_flap[1]) & (flap_detent != 0.0)
@@ -102,8 +80,8 @@ def stall(
     # Sectional Clmax
     alpha_grid = np.arange(alpha_range[0], alpha_range[1], dalpha)
     clmax_strips = np.full(len(y), np.nan)
-    clmax_strips[~flapped] = _section_clmax(coords_clean, chords[~flapped], Re_l, alpha_grid, neuralfoil_options)
-    clmax_strips[flapped] = _section_clmax(coords_flap, chords[flapped], Re_l, alpha_grid, neuralfoil_options)
+    clmax_strips[~flapped] = section_clmax(coords_clean, chords[~flapped], Re_l, alpha_grid, neuralfoil_options)
+    clmax_strips[flapped] = section_clmax(coords_flap, chords[flapped], Re_l, alpha_grid, neuralfoil_options)
 
     # Only look at one half of the wing
     look_mask = (y >= 0) & (y <= b/2)
@@ -114,7 +92,7 @@ def stall(
 
     # Increment CL target to find CLmax
     if verbose:
-        print(_header())
+        print(header(RULE=RULE, COLUMNS=COLUMNS))
     for step, cl_target in enumerate(np.arange(CL_range[0], CL_range[1], dCL), start=1):
         
         # Trim and run
@@ -122,7 +100,8 @@ def stall(
         ovl.execute_run()
 
         # Get sectional cl's
-        cl_strip = np.asarray(ovl.get_strip_forces()["wing"]["CL strip"])
+        strips = ovl.get_strip_forces()["wing"]
+        cl_strip = np.asarray(strips["CL strip"])
         ratio = np.max(np.where(look_mask, cl_strip / clmax_strips, -np.inf))
 
         # Check for stalled sections
@@ -149,8 +128,12 @@ def stall(
         CDi = total_forces["CDi"]
         CDv = total_forces["CDv"]
         CM =  total_forces["Cm"]
+        Cls = cl_strip
+        downwash = strips['downwash']
         if verbose:
-            print(_row([step, alpha, CL, CD, CDi, CDv, CM, delta_e, ratio]))
+            print(row(values=[step, alpha, CL, CD, CDi, CDv, CM, delta_e, ratio], COLUMNS=COLUMNS))
+
+    Res = Re_l*chords # Reynolds number of each section
 
 
-    return  CLmax
+    return  CLmax, Res, areas, downwash, CDi
