@@ -10,6 +10,29 @@ from methods.stall import stall
 class Aerodynamics(om.ExplicitComponent):
     """
     Aerodynamics solver
+
+    NEEDED INPUTS:
+    - geom_dictionary?
+    - mass_file?
+    - low_h
+    - V_low
+    - gamma
+    - R
+    - airfoil_wing
+    - flaphinge_x
+    - delta_flap
+    - etas_flap
+    - Sref
+    - airfoil_tail
+    - elevatorhinge_x
+    - Amax_fus
+    - l_fus
+    - neuralfoil_options
+    - cruise_h
+    - V_cruise
+    - Wairplane
+
+
     """
 
     def initialize(self):
@@ -17,13 +40,9 @@ class Aerodynamics(om.ExplicitComponent):
         Initialize stuff
         """
 
-        self.options.declare("density", types =float, default = 1.0, desc = "volume density of material (kg/m**3)")
-        self.options.declare("tail_mass", default = 5.5, desc = "Tail Structure mass [kg]")
-        self.options.declare("tail_x", default = 4.0, desc = "Tail CG x Position [m]")
+        self.options.declare("", types =float, default = 1.0, desc = "")
 
-        # Dictionary Geometry Input
-        self.options.declare("input_dict", types = dict)
-        self.options.declare("surface", types= str, default = "Wing")
+        self.options.declare("", types = dict)
 
 
         
@@ -59,7 +78,7 @@ class Aerodynamics(om.ExplicitComponent):
             airfoil=airfoil_wing,          # Airfoil AeroSandbox object
             hinge_x=flaphinge_x,          # Flap hinge x/c location [-]
             flap_detent=delta_flap,  # flap deployment angle [deg]
-            etas_flap=eta_flap,       # eta (y/(b/2)) locations of flapped sections [-]
+            etas_flap=etas_flap,       # eta (y/(b/2)) locations of flapped sections [-]
             trim=True,                # Trim with elevator toggle
             CL_range=np.array([0.5, 1.8]),         # CL range to check for CLmax
             dCL=0.005,                             # CL increment
