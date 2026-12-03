@@ -1,0 +1,40 @@
+
+List of design variables that should be supported (12/3/26):
+------------------------------------------------------------
+
++ Condition Design Variables
+    - V_low = lowspeed (takeoff/landing) airspeed [m/s]
+    - V_cruise = cruise airspeed [m/s]
++ Wing Design Variables
+    - taper_wing = taper ratio of wing [-]
+    - root_chord_wing = root chord of wing [m]
+    - b_wing = span of wing [m]
+    - c/4_sweep_wing = c/4 sweep of wing [deg]
+    - dihedral_wing = dihedral of wing [deg]
+    - incidence_root_wing = twist incidence of root [deg]
+        - incidence_i_wing = twist incidence of wing section i [deg]
+    - incidence_tip_wing = twist incidence of tip [deg]
+    - eta_flap_start = half-span (y/(b/2)) fraction of flap start [-]
+    - eta_flap_end = half-span (y/(b/2)) fraction of flap end [-]
+    - flaphinge_x = x/c of flap hinge [-]
+    - delta_flap = flap deployment angle [deg]
++ Tail Design Variables
+    - taper_tail = taper ratio of tail [-]
+    - root_chord_tail = root chord of tail [m]
+    - c/4_sweep_tail = c/4 sweep of tail [deg]
+    - incidence_root_tail = twist incidence of root tail section [deg]
+    - incidence_tip_tail = twist incidence of tip tail section [deg]
+    - elevatorhinge_x = x/c of elevator hinge [deg]
+    - l_tail = streamwise distance from wing-root LE to tail-root LE [m]
+    - h_tail = vertical distance from wing-root LE to tail-root LE [m]
+
+
+Settings For a Run
+------------------
+
++ OptVL Settings
+    - 
+    - 
++ NeuralFoil Settings
+    - model_size = how big of a model to use
+    - n_crit = critical amplification factor for natural turbulent transition
