@@ -1,6 +1,7 @@
 import numpy as np
 import openmdao.api as om
 import os
+import copy
 from optvl import OVLMeshReader, OVLGroup, Differencer
 
 # Import Classes From Method Files
@@ -10,7 +11,7 @@ from methods.stall_margin import NeuralFoilStallMargin
 from methods.field_performance import FieldPerformance
 from methods.geometry import GeometryParametrizationComp
 from methods.range import Range
-
+from methods.geom_dict import dict_from_avl
 
 class stolProblem():
     """
@@ -26,7 +27,7 @@ class stolProblem():
         """
 
         # Make model
-        model = om.group()
+        model = om.Group()
 
 
         ####### Subsystems  #######
@@ -35,7 +36,7 @@ class stolProblem():
         model.add_subsystem(
             "geom_param",
             GeometryParametrizationComp(), 
-            promotes_inputs = ["yles_in","root_chord", "c_4_sweep", "taper_ratio", "dihedral", "b" ],
+            promotes_inputs = ["yles_in","root_chord", ("c/4_sweep","c_4_sweep"), "taper_ratio", "dihedral", "b" ],
             promotes_outputs = ["xles_out", "yles_out", "zles_out", "chords_out", "span"], # b and span here as the in and out might need to get changed
         )
 
@@ -44,7 +45,7 @@ class stolProblem():
         model.add_subsystem(
             "mass_prop",
             MassProperties(density = dens_cons), 
-            promotes_inputs = ["xles","yles", "chords", "x_cg_offset"],
+            promotes_inputs = [("xles", "xles_out"),("yles", "yles_out"), ("chords", "chords_out" ), "x_cg_offset"],
             promotes_outputs = ["x_cg", "weight", "area"], # b and span here as the in and out might need to get changed
         )
         # Range
@@ -57,7 +58,7 @@ class stolProblem():
         model.add_subsystem(
             "range_calc",
             Range(prop_eff = eta_p, sfc = C, fuel_frac = Wf_W0), 
-            promotes_inputs = ["CL","CD", "weight"],
+            promotes_inputs = [("CL", "CL_cruise"),("CD", "CD_cruise"), "weight"],
             promotes_outputs = ["range", "LD"], # b and span here as the in and out might need to get changed
         )
 
@@ -71,35 +72,16 @@ class stolProblem():
         model.add_subsystem(
             "field_perf",
             FieldPerformance(thrust = T_max, mu_roll = mu_TO, mu_brake = mu_L, wing_height = h), 
-            promotes_inputs = ["weight","CL_Max", "CL","CD", "e","Sref","alpha_lowspeed","span"],
+            promotes_inputs = ["weight","CL_Max", ("CL", "CL_to"),("CD", "CD_to"), "e","Sref","alpha_lowspeed","span"], # TODO: Come back and fix ts
             promotes_outputs = ["total_distance"], # b and span here as the in and out might need to get changed
         )   
 
 
-        # Drag Buildup Lowspeed
-        model.add_subsystem(
-            "drag_build_lowspeed",
-            DragBuildUp(),  # TODO: Add name of import here and inputs and outputs below
-            promotes_inputs = [], 
-            promotes_outputs = [], 
-        )                     
-        #  Drag Buildup Cruise
-        model.add_subsystem(
-            "drag_build_cruise",
-            DragBuildUp(),  # TODO: Add name of import here and inputs and outputs below
-            promotes_inputs = [], 
-            promotes_outputs = [], 
-        )    
-        # Stall Margin
-        model.add_subsystem(
-            "stall_margin",
-            NeuralFoilStallMargin(),  # TODO: Add name of import here and inputs and outputs below
-            promotes_inputs = [], 
-            promotes_outputs = [], 
-        )   
+        
 
         # Mesh Reader
-        model.add_subsystem("mesh",              OVLMeshReader(geom_file=stol_options.geo_file))
+        inputDict = dict_from_avl(stol_options.geo_file)
+        model.add_subsystem("mesh", OVLMeshReader(input_dict = copy.deepcopy(inputDict)))
         
         # Cruise OptVL Eval
         model.add_subsystem("cruise_eval",
@@ -212,5 +194,5 @@ class stolProblem():
 
         self.prob = prob
 
-        return
+        returncj
 

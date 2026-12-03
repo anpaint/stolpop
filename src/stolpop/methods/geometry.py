@@ -16,7 +16,7 @@ class GeometryParametrizationComp(om.JaxExplicitComponent):
         self.add_input("taper_ratio", val = 1.0, desc = "Wing Taper Ratio")
         self.add_input("dihedral", val = 0.0, desc = "Wing Dihedral")
         # NOTE: Adding in Span for Ground Effect K Term
-        self.add_input("b", val = 10, units = "m", desc = "Wing Span")
+        self.add_input("b", val = 10, units = "m",  desc = "Wing Span")
 
        # Output Variables
         self.add_output("xles_out", copy_shape = "yles_in", desc = "Transformed xyz Leading Edge Coords")
