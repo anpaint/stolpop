@@ -6,11 +6,12 @@ List of design variables that should be supported (12/3/26):
     - V_low = lowspeed (takeoff/landing) airspeed [m/s]
     - V_cruise = cruise airspeed [m/s]
 + Wing Design Variables
+    - x_wing = streamwise position of wing-root c/4 relative to CG [m] 
     - taper_wing = taper ratio of wing [-]
     - root_chord_wing = root chord of wing [m]
     - b_wing = span of wing [m]
     - c/4_sweep_wing = c/4 sweep of wing [deg]
-    - dihedral_wing = dihedral of wing [deg]
+    - dihedral_wing = dihedral of wing [deg]  ----> Not doing stability analysis, don't think we really need it?
     - incidence_root_wing = twist incidence of root [deg]
         - incidence_i_wing = twist incidence of wing section i [deg]
     - incidence_tip_wing = twist incidence of tip [deg]
@@ -33,8 +34,12 @@ Settings For a Run
 ------------------
 
 + OptVL Settings
-    - 
-    - 
+    - sspace = which panel pattern to use
+    - nspan = number of spanwise panels
+    - cspace = which panel pattern to use
+    - nchord = number of chordwise panels
 + NeuralFoil Settings
     - model_size = how big of a model to use
     - n_crit = critical amplification factor for natural turbulent transition
+
+    
