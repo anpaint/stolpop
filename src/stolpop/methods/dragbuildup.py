@@ -8,13 +8,13 @@ def dragbuildup(
         Re_l: float,
         Mach: float,
         Sref: float,
-        b: float,
         strip_wing: dict,
         airfoil_wing: asb.Airfoil,     # Airfoil AeroSandbox object
-        flap_detent: float,
+        delta_flap: float,
         etas_flap: np.array | list | tuple,
         flaphinge_x: float, 
         strip_tail: dict,
+        delta_elevator: float, 
         elevatorhinge_x: float,
         airfoil_tail: asb.Airfoil,     # Airfoil AeroSandbox object
         CDi: float,
@@ -53,20 +53,23 @@ def dragbuildup(
     Re_wing = Re_l*chords_wing
 
     # Get flapped sections
+    b = np.max(np.asarray(strip_wing["Y LE"]))
     eta = b/2
-    flapped = (eta >= etas_flap[0]) & (eta <= etas_flap[1]) & (flap_detent != 0.0)
+    flapped = (eta >= etas_flap[0]) & (eta <= etas_flap[1]) & (delta_flap != 0.0)
 
     # Clean and flapped section shapes
-    coords_clean = airfoil_wing.coordinates
-    airfoil_flap = airfoil_wing.add_control_surface(deflection=flap_detent, hinge_point_x=flaphinge_x)
-    coords_flap = airfoil_flap.coordinates
+    airfoil_flap = airfoil_wing.add_control_surface(deflection=delta_flap, hinge_point_x=flaphinge_x)
+
+    # Wing Cls
+    cls_wing = strip_wing['CL strip']
 
     # NeuralFoil 
-
+    cds_wing = section_cd(shapes=[(airfoil_wing, ~flapped), (airfoil_flap, flapped)], Re_l=Re_l, chords=chords_wing, cls=cls_wing, 
+                        alpha_grid=alpha_grid, neuralfoil_options=neuralfoil_options)
 
     # Compute section drags
     areas_wing = np.asarray(strip_wing['area'])
-    wing_area_sum = np.sum(cd_sec*areas_wing)
+    wing_area_sum = np.sum(cds_wing*areas_wing)
     CDp_wing = wing_area_sum/Sref
 
 
@@ -76,12 +79,19 @@ def dragbuildup(
     chords_tail = np.asarray(strip_tail['chord'])
     Re_tail = Re_l*chords_tail
 
-    # NeuralFoil 
+    # Clean and flapped section shapes
+    airfoil_elevator = airfoil_tail.add_control_surface(deflection=delta_elevator, hinge_point_x=elevatorhinge_x)
 
+    # Tail Cls
+    cls_tail = strip_tail['CL strip']
+
+    # NeuralFoil 
+    cds_tail = section_cd(shapes=[(airfoil_elevator, np.ones(len(chords_tail), dtype=bool))], Re_l=Re_l, chords=chords_tail, cls=cls_tail, 
+                        alpha_grid=alpha_grid, neuralfoil_options=neuralfoil_options)
 
     # Compute section drags
     areas_tail = np.asarray(strip_tail['area'])
-    tail_area_sum = np.sum(cd_sec*areas_tail)
+    tail_area_sum = np.sum(cds_tail*areas_tail)
     CDp_tail = tail_area_sum/Sref
 
     # -- Total CD --

@@ -12,7 +12,7 @@ def stall(
         Mach: float,              # Mach number
         airfoil: asb.Airfoil,     # Airfoil AeroSandbox object
         hinge_x: float,           # Flap hinge x/c location [-]
-        flap_detent: float = 0,   # flap deployment angle [deg]
+        delta_flap: float = 0,   # flap deployment angle [deg]
         etas_flap: list | tuple | np.array =[0, 1],     # eta (y/(b/2)) locations of flapped sections [-]
         trim: bool = True,        # Trim with elevator toggle
         CL_range: list | tuple | np.array =[0.5, 1.8],  # CL range to check for CLmax
@@ -53,7 +53,7 @@ def stall(
         ovl.set_constraint("elevator", "Cm", 0.00)
 
     # Set flap detent angle
-    ovl.set_control_deflection("flap", flap_detent)
+    ovl.set_control_deflection("flap", delta_flap)
 
     # Initialize values at stall
     CLmax = np.nan
@@ -67,14 +67,13 @@ def stall(
     b = np.max(y)*2
     eta = np.abs(y) / (b/2)
     chords = strip0["chord"]
-    areas = strip0['area']
 
     # Get flapped sections
-    flapped = (eta >= etas_flap[0]) & (eta <= etas_flap[1]) & (flap_detent != 0.0)
+    flapped = (eta >= etas_flap[0]) & (eta <= etas_flap[1]) & (delta_flap != 0.0)
 
     # Clean and flapped section shapes
     coords_clean = airfoil.coordinates
-    airfoil_flap = airfoil.add_control_surface(deflection=flap_detent, hinge_point_x=hinge_x)
+    airfoil_flap = airfoil.add_control_surface(deflection=delta_flap, hinge_point_x=hinge_x)
     coords_flap = airfoil_flap.coordinates
     
     # Sectional Clmax
@@ -122,18 +121,18 @@ def stall(
         total_forces = ovl.get_total_forces()
         control_data = ovl.get_control_deflections()
         alpha = ovl.get_parameter("alpha")
-        delta_e = control_data["elevator"]
+        delta_elevator = control_data["elevator"]
         CL = total_forces["CL"]
         CD = total_forces["CD"]
         CDi = total_forces["CDi"]
         CDv = total_forces["CDv"]
         CM =  total_forces["Cm"]
-        Cls = cl_strip
-        downwash = strips['downwash']
+        strip_wing = strips
+        strip_tail = ovl.get_strip_forces()["tail"]
         if verbose:
-            print(row(values=[step, alpha, CL, CD, CDi, CDv, CM, delta_e, ratio], COLUMNS=COLUMNS))
+            print(row(values=[step, alpha, CL, CD, CDi, CDv, CM, delta_elevator, ratio], COLUMNS=COLUMNS))
 
     Res = Re_l*chords # Reynolds number of each section
 
 
-    return  CLmax, Res, areas, downwash, CDi
+    return  total_forces, strip_wing, strip_tail, delta_elevator
