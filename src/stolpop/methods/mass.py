@@ -4,33 +4,40 @@ import openmdao.api as om
 # TODO: Need to add the Airfoil Properties as Inputs
 # Doing this last
 
-class MassProperties(om.ExplicitComponent):
+class MassProperties(om.JaxExplicitComponent):
     """
     Mass properties class
     """
 
     def initialize(self):
         self.options.declare("density", types =float, default = 1.0, desc = "volume density of material (kg/m**3)")
+        self.options.declare("tail_mass", default = 5.5, desc = "Tail Structure mass [kg]") # TODO: Come back to this and get a better Value
+        self.options.declare("tail_x", default = 4.0, desc = "Tail CG x Position [m]") # Again may need to get a better value
+
+
     def setup(self):
         # Inputs
         self.add_input("xles",  shape_by_conn = True, desc = "Baseline X LE Coords", units = "m")
         self.add_input("yles",  shape_by_conn = True, desc = "Baseline Y LE Coords", units = "m")
         self.add_input("chords",shape_by_conn = True, desc = "Chord Distribution", units = "m")
+        self.add_input("x_cg_offset", val = 0.0, units = "m", desc = "CG offset for SM Constraint")
 
         self.add_output("x_cg"  ,desc = "xposition of cg in axis of xles coords", units = "m")
         self.add_output("weight",desc = "estimated weight of airplane", units = "N")
         self.add_output("area"  ,desc ="Planform Area", units = "m**2")
 
-        # Finite Difference Partials >:(
-        self.declare_partials("*","*", method = "cs")
+    def get_self_statics(self): 
+            return (
+               self.options["density"],
+               self.options["tail_mass"],
+               self.options["tail_x"],
+            )
+    def compute_primal(self, xles, yles, chords, x_cg_offset):
 
-    def compute(self, inputs, outputs):
-# NOTE: Going to keep this the same for now but this is for unit chord naca 4 digit airfoil divided by thickness, will need to be changed for airfoil opt runs 
-        xles = inputs["xles"]
-        yles = inputs["yles"]
-        chords = inputs["chords"]
-
+#    NOTE: Going to keep this the same for now but this is for unit chord naca 4 digit airfoil divided by thickness, will need to be changed for airfoil opt runs 
+    
         density = self.options["density"]
+       
         g = 9.81
 
         # Airfoil Properties
@@ -64,7 +71,7 @@ class MassProperties(om.ExplicitComponent):
             m = (x2-x1)/dy # change in xles per span
             A = m+f*s
             B = x1+f*c1
-            # Idk where the fuck this comes from but probably fine for now
+            # NOTE: Remove this Later - Idk where the fuck this comes from but probably fine for now
             xcg_numerator += (
                 density
                 * t
@@ -79,9 +86,13 @@ class MassProperties(om.ExplicitComponent):
                 )
             )
         x_cg = xcg_numerator / mass
-        if not self.under_approx:
-            print("Weight ", mass * g, "x_cg", x_cg)
 
-        outputs["weight"] = mass * g
-        outputs["x_cg"] = x_cg
-        outputs["area"] = planform_area
+        wing_mass = 2.0 * mass
+        m_tail = self.options["tail_mass"]
+        total = wing_mass+m_tail
+
+        weight = total*g
+        x_cg = (wing_mass * x_cg + m_tail * self.options["tail_x"]) / total + x_cg_offset # Now Accounting for tail
+        area = 2.0*planform_area
+
+        return x_cg, weight, area

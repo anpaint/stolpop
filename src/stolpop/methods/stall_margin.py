@@ -8,7 +8,7 @@ from pathlib import Path
 from aerosandbox.geometry.airfoil.airfoil_families import get_coordinates_from_raw_dat
 
 
-class NeuralFoilStallMargin(JaxExplicitComponent):
+class NeuralFoilStallMargin(om.JaxExplicitComponent):
     """
     NeuralFoil subsystem class for sectional Clmax estimations
     JAX-ified for derivatives

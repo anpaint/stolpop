@@ -8,7 +8,7 @@ import openmdao.api as om
 
 
 
-class FieldPerformance(om.ExplicitComponent):
+class FieldPerformance(om.JaxExplicitComponent):
     """
     Total takeoff and landing distance class
     """
@@ -19,7 +19,6 @@ class FieldPerformance(om.ExplicitComponent):
         self.options.declare("mu_roll", default = 0.05, desc = "Rolling Resistance No Brakes (Hard Turf)")
         self.options.declare("mu_brake", default = 0.4, desc = "Rolling Resistance w/ Brakes (Hard Turf)")
         self.options.declare("alpha_ground", default=0.0, desc="Wing AoA on the ground [deg]")
-        self.options.declare("e", default=0.85, desc="Span efficiency (fixed)")
         self.options.declare("wing_height", default = 1.72, desc = "Height of Wing Above Ground")
 
 
@@ -27,20 +26,20 @@ class FieldPerformance(om.ExplicitComponent):
     def setup(self):
 
         # Structure and Environmental Inputs
-        self.add_input("weight", desc="weight of the aircraft", units="N")
-        self.add_input("density_air", val=1.225, desc="density of air you are gliding in", units="kg/m**3")
+        self.add_input("weight"     , desc="weight of the aircraft", units="N")
 
         # Aerodynamic Inputs
         self.add_input("CL_Max", val = 1.4, desc="Maximum lift coefficient of the aircraft")
-        self.add_input("CL", desc=" Lift coefficient of the aircraft")
-        self.add_input("CD", desc="drag coefficient")
-        self.add_input("Sref", desc="planform area", units="m**2")
-        self.add_input("alpha", val=0.0, units = "deg", desc="AoA of the AVL run")
-        self.add_input("span", units = "m", desc = "Wing Span" )
-
+        self.add_input("CL"    , desc=" Lift coefficient of the aircraft")
+        self.add_input("CD"    , desc="drag coefficient")
+        self.add_input("e"     , desc="Span efficiency (fixed)")
+        self.add_input("Sref"  , desc="planform area", units="m**2")
+        self.add_input("alpha" , val=0.0, units = "deg", desc="AoA of the AVL run")
+        self.add_input("span"  , units = "m", desc = "Wing Span" )
+        self.add_input("v_lowspeed", desc = "Speed at Lowspeed Takeoff")
         self.add_output("total_distance", desc="Combined Distance of Landing and Takeoff Rolls", units = "m")
-        self.add_output("CD0", desc = "Zero Lift Drag Coefficient")
-        self.add_output("CL_ground", desc = "Ground Lift Coefficient During Roll")
+        # self.add_output("CD0", desc = "Zero Lift Drag Coefficient")
+        # self.add_output("CL_ground", desc = "Ground Lift Coefficient During Roll")
 
     def get_self_statics(self): 
         return (
@@ -48,11 +47,10 @@ class FieldPerformance(om.ExplicitComponent):
             self.options["mu_roll"],
             self.options["mu_brake"],
             self.options["alpha_ground"],
-            self.options["e"],
             self.options["wing_height"],
         )
 
-    def compute_primal(self, weight, rho, cl_max, cl, cd, Sref, alpha_avl, b):
+    def compute_primal(self, weight, rho, cl_max, cl, cd, e, Sref, alpha_avl, b):
         
        
         e = self.options["e"] # NOTE: SUSPECT >:-/
@@ -100,5 +98,5 @@ class FieldPerformance(om.ExplicitComponent):
         Sb = Vstall**2 / (2*g*(mu_b+G))
         total_distance = Sg+Sb
         
-        return total_distance, clg
+        return total_distance
         
