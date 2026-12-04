@@ -2,7 +2,7 @@ import numpy as np
 import openmdao.api as om
 import os
 import copy
-from optvl import OVLMeshReader, OVLGroup, Differencer
+from optvl import OVLMeshReader, OVLGroup, OVLSolver
 
 # Import Classes From Method Files
 from methods.mass import MassProperties
@@ -12,6 +12,8 @@ from methods.field_performance import FieldPerformance
 from methods.geometry import GeometryParametrizationComp
 from methods.range import Range
 from methods.geom_dict import dict_from_avl
+from methods.aerodynamics import Aerodynamics
+
 
 class stolProblem():
     """
@@ -36,7 +38,7 @@ class stolProblem():
         model.add_subsystem(
             "geom_param",
             GeometryParametrizationComp(), 
-            promotes_inputs = ["yles_in","root_chord", ("c/4_sweep","c_4_sweep"), "taper_ratio", "dihedral", "b" ],
+            promotes_inputs = ["yles_in","root_chord", ("c/4_sweep","c_4_sweep"), "taper_ratio", "dihedral", "b", "eta_flap" ],
             promotes_outputs = ["xles_out", "yles_out", "zles_out", "chords_out", "span"], # b and span here as the in and out might need to get changed
         )
 
@@ -72,36 +74,54 @@ class stolProblem():
         model.add_subsystem(
             "field_perf",
             FieldPerformance(thrust = T_max, mu_roll = mu_TO, mu_brake = mu_L, wing_height = h), 
-            promotes_inputs = ["weight","CL_Max", ("CL", "CL_to"),("CD", "CD_to"), "e","Sref","alpha_lowspeed","span"], # TODO: Come back and fix ts
+            promotes_inputs = ["weight",("CL_Max", "CLmax"), ("CL", "CL_low"),("CD", "CDtot_low"), ("e", "e_low"),("Sref", "area"),("alpha", "alpha_low"),"span"], # Format is (Name in Function, Connected Name)
             promotes_outputs = ["total_distance"], # b and span here as the in and out might need to get changed
-        )   
+        )  
 
 
-        
+    
 
         # Mesh Reader
         inputDict = dict_from_avl(stol_options.geo_file)
         model.add_subsystem("mesh", OVLMeshReader(input_dict = copy.deepcopy(inputDict)))
         
-        # Cruise OptVL Eval
-        model.add_subsystem("cruise_eval",
-                            OVLGroup(
-                                geom_file=stol_options.geo_file,
-                                output_stability_derivs=True, write_grid=True,
-                                input_param_vals=True, input_ref_vals=True,
-                                output_dir=solver_options.output_directory,
-                                ),
-                            )
-        # Low speed OptVL Rval
-        model.add_subsystem("lowspeed_eval",
-                            OVLGroup(
-                                geom_file=stol_options.geo_file,
-                                output_stability_derivs=True, write_grid=True,
-                                input_param_vals=True, input_ref_vals=True,
-                                output_dir=solver_options.output_directory,
-                                ),
-                            )
+        # Aerodynamics
+        # Low Speed at SLS
+        rho_low = 1.225
+        mu_low = 0.0000181206
+        T_low = 288.150
 
+        # Cruise at 2500 FT AGL
+        rho_cruise = 1.13786
+        mu_cruise = 0.0000178723
+        T_cruise = 283.197
+
+        #NOTE:  Placeholders
+        af_wing = 0.0 
+        geom_dict = {}
+        mass_file = {}
+        nf_opts = {}
+
+
+       
+        model.add_subsystem(
+            "aero",
+            Aerodynamics(ovl_low= OVLSolver(geo_file = stol_options.geo_file), 
+                         ovl_cruise= OVLSolver(geo_file = stol_options.geo_file),
+                         geom_dictionary=geom_dict, 
+                         neuralfoil_options=nf_opts,
+                         rho_low= rho_low, 
+                         mu_low=mu_low, 
+                         T_low=T_low, 
+                         rho_cruise=rho_cruise, 
+                         mu_cruise=mu_cruise, 
+                         T_cruise=T_cruise,
+                         airfoil_wing= af_wing, # TODO: Add Airfoil Files
+                         airfoil_tail= af_wing,
+            ),
+            promotes_inputs=[("xles", "xles_out"), ("yles", "yles_out"), ("zles", "zles_out"),("chords", "chords_out"), "aincs", ("Sref", "area"), "span", "x_cg", "delta_flap", "flaphinge_x", "eta_flap", "elevatorhinge_x", "weight", "V_low", "V_cruise" ],
+            promotes_outputs = ["CLmax", "CDtot_low", "alpha_low", "e_low", "CL_cruise", "CDtot_cruise" ]
+        )
 
         ######## Connections ########
 
@@ -127,8 +147,7 @@ class stolProblem():
         model.connect("cruise_eval.CD",   ["drag_build_cruise.CD"])
         
 
-        # Drag Buildup to Range Con
-
+        
 
         # Design Variables
         model.add_design_var("geom_param.c/4_sweep"  , lower=0.0, upper=1.0)
