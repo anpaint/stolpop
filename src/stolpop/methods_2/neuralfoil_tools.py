@@ -63,6 +63,49 @@ def run_neuralfoil(airfoil: asb.Airfoil, alpha, Re, nf_options: dict) -> dict:
     )
 
 
+def first_stall_indices(cl_curve: np.ndarray, alpha_grid: np.ndarray, drop_tol: float = 0.02) -> tuple[int, int]:
+    """
+    Grid indices of the FIRST negative and positive stall of one lift curve.
+
+    Starting at alpha = 0 (attached flow), walk up the alpha grid keeping
+    track of the highest cl so far. The positive stall is that highest point,
+    and the walk stops as soon as cl falls more than drop_tol below it, so a
+    second bump of the lift curve after stall (NeuralFoil sometimes predicts
+    one) is never picked. The negative stall is found the same way walking
+    down in alpha.
+
+    drop_tol keeps small NeuralFoil wiggles on the linear part of the curve
+    from being taken as a stall.
+
+    Args:
+        cl_curve:   cl at each alpha of the grid
+        alpha_grid: angles of attack [deg], increasing
+        drop_tol:   cl drop that marks the end of the attached branch
+
+    Returns:
+        i_neg, i_pos: indices of the negative stall (min cl) and positive stall (max cl)
+    """
+    i_start = int(np.argmin(np.abs(alpha_grid)))  # grid point closest to alpha = 0
+
+    # Positive stall: walk up
+    i_pos = i_start
+    for i in range(i_start, len(cl_curve)):
+        if cl_curve[i] > cl_curve[i_pos]:
+            i_pos = i
+        elif cl_curve[i] < cl_curve[i_pos] - drop_tol:
+            break
+
+    # Negative stall: walk down
+    i_neg = i_start
+    for i in range(i_start, -1, -1):
+        if cl_curve[i] < cl_curve[i_neg]:
+            i_neg = i
+        elif cl_curve[i] > cl_curve[i_neg] + drop_tol:
+            break
+
+    return i_neg, i_pos
+
+
 def smooth_max(x: np.ndarray, ks_rho: float, axis: int = -1) -> np.ndarray:
     """
     Kreisselmeier-Steinhauser (KS) smooth maximum along one axis.

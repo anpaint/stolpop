@@ -3,8 +3,9 @@ StallMargin: method of critical sections as a constraint.
 
 For each strip of one lifting surface (one half), NeuralFoil gives the
 section lift curve at the strip's Reynolds number. Its smooth maximum
-and minimum (KS function over a fixed alpha grid) are the section cl_max
-and cl_min. The margins
+and minimum (KS function over a fixed alpha grid, limited to the attached
+branch between the FIRST negative and positive stall, see
+first_stall_indices) are the section cl_max and cl_min. The margins
 
     margin_max = cl - cl_max    (<= 0 : no positive stall)
     margin_min = cl_min - cl    (<= 0 : no negative stall, used for the tail)
@@ -27,7 +28,7 @@ import numpy as np
 import openmdao.api as om
 import aerosandbox as asb
 
-from .neuralfoil_tools import airfoil_with_control, run_neuralfoil, smooth_max
+from .neuralfoil_tools import airfoil_with_control, run_neuralfoil, smooth_max, first_stall_indices
 
 
 class StallMargin(om.ExplicitComponent):
@@ -117,8 +118,19 @@ class StallMargin(om.ExplicitComponent):
             )
             cl_curve = np.asarray(aero["CL"]).reshape(n_strip, n_alpha)
 
-            cl_max[mask] = smooth_max(cl_curve, ks_rho, axis=1)
-            cl_min[mask] = -smooth_max(-cl_curve, ks_rho, axis=1)
+            # Smooth max/min over the attached branch only (first negative to
+            # first positive stall), so a post-stall bump of the lift curve
+            # cannot set cl_max
+            cl_max_group = np.zeros(n_strip)
+            cl_min_group = np.zeros(n_strip)
+            for k in range(n_strip):
+                i_neg, i_pos = first_stall_indices(cl_curve[k], alpha_grid)
+                branch = cl_curve[k, i_neg:i_pos + 1]
+                cl_max_group[k] = smooth_max(branch, ks_rho)
+                cl_min_group[k] = -smooth_max(-branch, ks_rho)
+
+            cl_max[mask] = cl_max_group
+            cl_min[mask] = cl_min_group
 
         return cl_max, cl_min
 
