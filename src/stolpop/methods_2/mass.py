@@ -2,8 +2,7 @@ import numpy as np
 import openmdao.api as om
 import jax.numpy as jnp
 
-# TODO: Need to add the Airfoil Properties as Inputs
-# Doing this last
+
 
 class MassProperties(om.JaxExplicitComponent):
     """

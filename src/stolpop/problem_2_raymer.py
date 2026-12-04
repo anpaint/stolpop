@@ -1,0 +1,482 @@
+"""
+STOL optimization problem built from the methods_2 subsystems.
+
+Model layout (execution order):
+
+    baseline   : section y-locations from the .avl file (fixed)
+    geom_param : planform design variables -> section LE coordinates and chords
+    mass_prop  : weight, x_cg and planform areas
+    cruise     : OptVL trimmed to CL = W/qS + NeuralFoil drag build-up
+    lowspeed   : OptVL at alpha_low with flaps + liftoff speed + stall margins + drag build-up
+    range_calc : Breguet range from the cruise L/D       -> constraint
+    field_perf : takeoff ground roll + landing roll        -> objective
+    differ_aincs : twist differences                      -> linear constraint (washout)
+
+The low speed CL (and so the stall speed) is set by the design variable
+alpha_low. The stall-margin constraint (method of critical sections) stops
+alpha_low at the point where the first section reaches its cl_max, so at the
+optimum the low speed CL is the trimmed CLmax.
+"""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import openmdao.api as om
+import aerosandbox as asb
+from optvl import OVLSolver, Differencer
+
+from stolpop.methods_2.geometry import GeometryParametrizationComp
+from stolpop.methods_2.mass_raymer import MassProperties
+from stolpop.methods_2.AeroCondition import AeroCondition, GEOMETRY_INPUTS
+from stolpop.methods_2.range import Range
+from stolpop.methods_2.field_performance import FieldPerformance
+from stolpop.utilities.plotting import plot_planforms, plot_geometry_3d, plot_sectional_cl
+
+
+# Inputs of AeroCondition that get a different name at the model level
+AERO_ALIASES = {"wing_aincs": "aincs", "Sref": "area"}
+
+
+def aero_promotes(extra):
+    """Promoted inputs of an AeroCondition group: geometry (with aliases) plus condition inputs."""
+    geometry = [(name, AERO_ALIASES[name]) if name in AERO_ALIASES else name for name in GEOMETRY_INPUTS]
+    return geometry + extra
+
+
+class stolProblem():
+    """
+    Class that defines the STOL optimization problem and model
+    """
+
+    def __init__(self,
+                 stol_options: object,    # STOL configuration options (needs .geo_file)
+                 solver_options: object,  # NeuralFoil options (optional .nf_options)
+                 ):
+        """
+        Builds the model
+        """
+        model = om.Group()
+
+
+        # ------------------------------------------------------------------ #
+        # Fixed parameters
+        # ------------------------------------------------------------------ #
+
+        # Low speed at sea level (ISA)
+        rho_low, mu_low, T_low = 1.225, 1.81206e-5, 288.150
+
+        # Cruise at 2500 ft
+        rho_cruise, mu_cruise, T_cruise = 1.13786, 1.78723e-5, 283.197
+
+        # Airfoils (must match the NACA sections in the .avl file)
+        af_wing = asb.Airfoil("naca4412")
+        af_tail = asb.Airfoil("naca0012")
+
+        nf_options = getattr(solver_options, "nf_options", {"model_size": "large", "n_crit": 9.0})
+
+        # NOTE: placeholder fuselage drag values (passed to DragBuildup as options)
+        fuselage = {"l_fus": 1.0, "Amax_fus": 1.0, "Swet_fus": 1.0}
+
+        # Mass of everything except the wing and tail, and where it sits
+        # NOTE: x_cg placeholder = the .avl reference point; set the real value
+        airplane_mass = 530.0  # [kg]
+        airplane_x_cg = 0.35   # [m], same axes as the wing xles
+
+        # Baseline geometry from the .avl file
+        baseline_ovl = OVLSolver(geo_file=stol_options.geo_file)
+        geom = baseline_ovl.get_surface_params()
+        self.baseline_ovl = baseline_ovl  # kept for the baseline-vs-final plots
+        wing = geom["Wing"]
+        tail = geom["Tail"]
+
+
+        # ------------------------------------------------------------------ #
+        # Subsystems
+        # ------------------------------------------------------------------ #
+
+        # Section y-locations of the baseline (the planform scales them with the span)
+        baseline = model.add_subsystem("baseline", om.IndepVarComp())
+        baseline.add_output("yles_in", val=wing["yles"], units="m")
+        baseline.add_output("tail_yles_in", val=tail["yles"], units="m")
+
+        # Geometry
+        model.add_subsystem(
+            "geom_param",
+            GeometryParametrizationComp(),
+            promotes_inputs=[("wing_root_chord", "root_chord"),
+                             ("wing_c/4_sweep", "c_4_sweep"),
+                             ("wing_taper_ratio", "taper_ratio"),
+                             ("wing_dihedral", "dihedral"),
+                             "b",
+                             "flaphinge_x",
+                             "tail_root_chord",
+                             ("tail_c/4_sweep", "tail_c_4_sweep"),
+                             "tail_taper_ratio",
+                             "tail_dihedral",
+                             "tail_b",
+                             "tail_x_root",
+                             "tail_z_root",
+                             "elevatorhinge_x"],
+            promotes_outputs=[("wing_xles_out", "wing_xles"),
+                              ("wing_yles_out", "wing_yles"),
+                              ("wing_zles_out", "wing_zles"),
+                              ("wing_chords_out", "wing_chords"),
+                              "span",
+                              ("tail_xles_out", "tail_xles"),
+                              ("tail_yles_out", "tail_yles"),
+                              ("tail_zles_out", "tail_zles"),
+                              ("tail_chords_out", "tail_chords")],
+        )
+        model.connect("baseline.yles_in", "geom_param.wing_yles_in")
+        model.connect("baseline.tail_yles_in", "geom_param.tail_yles_in")
+
+        # Mass
+        model.add_subsystem(
+            "mass_prop",
+            MassProperties(airplane_x_cg=airplane_x_cg,
+                           N_z  = 6.0 ,
+                           W_fw = 73.5,
+                           W_dg = 600.0,
+                           W_en = 117.5,
+                           S_f  = 17.65, 
+                           D = 1.21,
+                           L = 6.0,
+                           rho_cruise = rho_cruise
+                           ),
+            promotes_inputs=[("v_cruise", "V_cruise"),
+                             ("xles", "wing_xles"),
+                             ("yles", "wing_yles"),
+                             ("chords", "wing_chords"),
+                             "taper_ratio",
+                             "c_4_sweep",
+                             "span",
+                             "tail_xles",
+                             "tail_yles",
+                             "tail_chords",
+                             "tail_taper_ratio",
+                             "tail_c_4_sweep",
+                             "x_cg_offset"],
+
+            promotes_outputs=["x_cg",
+                             "weight",
+                             "area",
+                             "tail_area",
+                             "tail_mass",
+                             "tail_x_cg"],
+                            )
+
+        # Cruise aerodynamics: trimmed to level flight at V_cruise
+        model.add_subsystem(
+            "cruise",
+            AeroCondition(ovl=OVLSolver(geo_file=stol_options.geo_file), condition="cruise",
+                          airfoil_wing=af_wing, airfoil_tail=af_tail, nf_options=nf_options,
+                          rho=rho_cruise, mu=mu_cruise, T=T_cruise, fuselage=fuselage),
+            promotes_inputs=aero_promotes([("V", "V_cruise"), "weight"]),
+        )
+
+        # Low speed aerodynamics: alpha_low with flaps, liftoff speed from CL, stall margins
+        model.add_subsystem(
+            "lowspeed",
+            AeroCondition(ovl=OVLSolver(geo_file=stol_options.geo_file), condition="lowspeed",
+                          airfoil_wing=af_wing, airfoil_tail=af_tail, nf_options=nf_options,
+                          rho=rho_low, mu=mu_low, T=T_low, fuselage=fuselage, k_stall=1.1),
+            promotes_inputs=aero_promotes([("alpha", "alpha_low"), "delta_flap", "weight"]),
+        )
+
+        # Range (cruise L/D)
+        model.add_subsystem(
+            "range_calc",
+            Range(prop_eff=0.75, sfc=0.32 * 1.689659e-7, fuel_frac=0.104),
+            promotes_inputs=["weight"],
+            promotes_outputs=["range", "LD"],
+        )
+        model.connect("cruise.CL", "range_calc.CL")
+        model.connect("cruise.CD", "range_calc.CD")
+
+        # Field performance (low speed). The ground-effect term K_g*CL^2 already
+        # models the induced drag, so only the parasite drag CD0 is passed as CD.
+        model.add_subsystem(
+            "field_perf",
+            FieldPerformance(thrust=3558.0, mu_roll=0.05, mu_brake=0.4, wing_height=1.73, density=rho_low),
+            promotes_inputs=["weight", ("Sref", "area"), "span"],
+            promotes_outputs=["total_distance"],
+        )
+        model.connect("lowspeed.CL", "field_perf.CL")
+        model.connect("lowspeed.CD0", "field_perf.CD")
+        model.connect("lowspeed.e", "field_perf.e")
+        model.connect("lowspeed.V", "field_perf.v_lowspeed")
+
+        # Twist differences (washout constraint)
+        model.add_subsystem("differ_aincs", Differencer(),
+                            promotes_inputs=[("input_vec", "aincs")],
+                            promotes_outputs=["diff_vec"])
+
+
+        # ------------------------------------------------------------------ #
+        # Starting values (from the .avl file)
+        # ------------------------------------------------------------------ #
+
+        # Main wing
+        dy_wing = wing["yles"][-1] - wing["yles"][0]
+        dx_c4_wing = (wing["xles"][-1] + 0.25 * wing["chords"][-1]) - (wing["xles"][0] + 0.25 * wing["chords"][0])
+        model.set_input_defaults("root_chord", val=wing["chords"][0], units="m")
+        model.set_input_defaults("taper_ratio", val=wing["chords"][-1] / wing["chords"][0])
+        model.set_input_defaults("c_4_sweep", val=np.degrees(np.arctan2(dx_c4_wing, dy_wing)), units="deg")
+        model.set_input_defaults("dihedral", val=wing["zles"][-1] - wing["zles"][0], units="m")
+        model.set_input_defaults("b", val=2.0 * dy_wing, units="m")
+        model.set_input_defaults("aincs", val=wing["aincs"], units="deg")
+
+        # Tail
+        dy_tail = tail["yles"][-1] - tail["yles"][0]
+        dx_c4_tail = (tail["xles"][-1] + 0.25 * tail["chords"][-1]) - (tail["xles"][0] + 0.25 * tail["chords"][0])
+        model.set_input_defaults("tail_root_chord", val=tail["chords"][0], units="m")
+        model.set_input_defaults("tail_taper_ratio", val=tail["chords"][-1] / tail["chords"][0])
+        model.set_input_defaults("tail_c_4_sweep", val=np.degrees(np.arctan2(dx_c4_tail, dy_tail)), units="deg")
+        model.set_input_defaults("tail_dihedral", val=tail["zles"][-1] - tail["zles"][0], units="m")
+        model.set_input_defaults("tail_b", val=2.0 * dy_tail, units="m")
+        model.set_input_defaults("tail_x_root", val=tail["xles"][0], units="m")
+        model.set_input_defaults("tail_z_root", val=tail["zles"][0], units="m")
+
+        # Flight conditions and controls
+        model.set_input_defaults("V_cruise", val=60.0, units="m/s")
+        model.set_input_defaults("alpha_low", val=5.0, units="deg")
+        model.set_input_defaults("delta_flap", val=30.0, units="deg")
+        model.set_input_defaults("flaphinge_x", val=0.75)
+        model.set_input_defaults("elevatorhinge_x", val=0.60)
+
+
+        # ------------------------------------------------------------------ #
+        # Design variables
+        # ------------------------------------------------------------------ #
+
+        # Flight conditions
+        model.add_design_var("V_cruise", lower=10.0, upper=200.0, units="m/s")
+        model.add_design_var("alpha_low", lower=-30.0, upper=30.0, units="deg")
+
+        # Main wing (dihedral not a design variable)
+        model.add_design_var("c_4_sweep", lower=0, upper=60.0, units="deg")
+        model.add_design_var("taper_ratio", lower=0.1, upper=1.0)
+        model.add_design_var("root_chord", lower=0.1, upper=2.5, units="m")
+        model.add_design_var("b", lower=1.0, upper=100.0, units="m")
+        model.add_design_var("aincs", lower=-10.0, upper=10.0, units="deg")
+
+        # Flap and elevator
+        model.add_design_var("delta_flap", lower=-60.0, upper=60.0, units="deg")
+        model.add_design_var("flaphinge_x", lower=0.40, upper=0.95)
+        model.add_design_var("elevatorhinge_x", lower=0.1, upper=0.95)
+
+        # Tail
+        model.add_design_var("tail_c_4_sweep", lower=0.0, upper=45.0, units="deg")
+        model.add_design_var("tail_taper_ratio", lower=0.1, upper=1.0)
+        model.add_design_var("tail_root_chord", lower=0.1, upper=2.0, units="m")
+        model.add_design_var("tail_b", lower=1.0, upper=10.0, units="m")
+
+
+        # ------------------------------------------------------------------ #
+        # Constraints
+        # ------------------------------------------------------------------ #
+
+        # Mission
+        model.add_constraint("range", lower=500e3, ref=740e3)
+
+        # Stall at the low speed condition (method of critical sections)
+        model.add_constraint("lowspeed.stall_wing.margin_max", upper=0.0)
+        model.add_constraint("lowspeed.stall_tail.margin_max", upper=0.0)
+        model.add_constraint("lowspeed.stall_tail.margin_min", upper=0.0)
+
+        # Trim must be reachable with the elevator, and the airplane statically stable
+        model.add_constraint("cruise.elevator", lower=-25.0, upper=25.0, ref=25.0)
+        model.add_constraint("lowspeed.elevator", lower=-25.0, upper=25.0, ref=25.0)
+        model.add_constraint("cruise.static_margin", lower=0.05)
+
+        # Twist can only decrease outboard
+        model.add_constraint("diff_vec", upper=0.0, linear=True)
+
+
+        # ------------------------------------------------------------------ #
+        # Objective
+        # ------------------------------------------------------------------ #
+        model.add_objective("total_distance", ref=100.0)
+
+        self.model = model
+
+
+    # ---------------------------------------------------------------------- #
+    def setup(self):
+        """Create and set up the OpenMDAO problem (without a driver)."""
+        prob = om.Problem(self.model)
+        prob.setup(mode="fwd")  # fewer design variables than constraint entries
+        self.prob = prob
+        return prob
+
+
+    def analyze(self):
+        """Run the model once and print a summary."""
+        prob = self.setup()
+        prob.run_model()
+        self.print_summary()
+        return prob
+
+
+    def optimize(self,
+                 optimizer: str,   # Optimization algorithm to use
+                 tolerance: float, # Optimization routine tolerance
+                 maxiter: int = 200,
+                 debug_print: list[str] = ["desvars", "nl_cons", "objs"],
+                 verbose: bool = True,
+                 recorder_file: str = "opt_history.sql",
+                 out_dir: str = "results_2",
+                 tecplot_dir: str | None = None,
+                 ):
+        """
+        Runs the optimization driver, then saves the final design and plots to out_dir
+
+        tecplot_dir: if given, both OptVL cases write a numbered Tecplot file
+                     (cruise_0000.dat, ..., lowspeed_0000.dat, ...) for every design
+                     the optimizer evaluates, for making a ParaView movie of the
+                     optimization
+        """
+        prob = om.Problem(self.model)
+
+        # Driver
+        prob.driver = om.ScipyOptimizeDriver()
+        prob.driver.options["optimizer"] = optimizer
+        prob.driver.options["tol"] = tolerance
+        prob.driver.options["maxiter"] = maxiter
+        prob.driver.options["debug_print"] = debug_print
+        prob.driver.options["disp"] = verbose
+
+        # Recorder
+        prob.driver.add_recorder(om.SqliteRecorder(recorder_file))
+        prob.driver.recording_options["includes"] = ["*"]
+        prob.driver.recording_options["record_objectives"] = True
+        prob.driver.recording_options["record_constraints"] = True
+        prob.driver.recording_options["record_desvars"] = True
+
+        prob.setup(mode="fwd")
+        self.prob = prob
+
+        # Turn on the Tecplot snapshots of both conditions (options are read at run time).
+        # Files are prefixed with the condition name, so they can share one folder.
+        if tecplot_dir is not None:
+            prob.model.cruise.ovl.options["tecplot_dir"] = str(tecplot_dir)
+            prob.model.lowspeed.ovl.options["tecplot_dir"] = str(tecplot_dir)
+            print(f"Writing cruise and low speed Tecplot files to {Path(tecplot_dir).resolve()}")
+
+        prob.run_driver()
+
+        # Re-run at the final design variables. The last model evaluation of the
+        # driver may have been a finite-difference perturbation, which would leave
+        # the OptVL objects holding a slightly perturbed geometry.
+        # (With tecplot_dir set, this also writes the final design as the last file.)
+        prob.run_model()
+
+        self.print_summary()
+        self.save_results(out_dir)
+        print(f"Optimization history recorded in {Path(prob.get_outputs_dir()) / recorder_file}")
+
+        return prob
+
+
+    def load_design(self, recorder_file: str = "opt_history.sql"):
+        """
+        Set up the problem at the last design recorded by the driver (no re-optimization).
+
+        Useful to post-process (summary, plots, .avl file) a finished optimization.
+        """
+        reader = om.CaseReader(recorder_file)
+        driver_cases = reader.list_cases("driver", recurse=False, out_stream=None)
+        last_case = reader.get_case(driver_cases[-1])
+
+        prob = self.setup()
+        # final_setup BEFORE set_val: otherwise final_setup puts some inputs
+        # (e.g. the aincs vector) back to their default values
+        prob.final_setup()
+        for name, value in last_case.get_design_vars(scaled=False).items():
+            prob.set_val(name, value)
+        prob.run_model()
+
+        return prob
+
+
+    def save_results(self, out_dir: str = "results_2"):
+        """
+        Save the current design (self.prob must have been run):
+
+            design.json         design variables and main outputs
+            final_cruise.avl    final geometry written by OptVL (cruise case: flap up,
+                                moment reference at the CG)
+            planform.png        top and front views, baseline vs final
+            geometry_3d.png     3D view of the final geometry
+            sectional_cl.png    spanwise strip cl, cruise and low speed, with cl_max
+        """
+        p = self.prob
+        out = Path(out_dir)
+        out.mkdir(parents=True, exist_ok=True)
+
+        # --- Design variables and main outputs --- #
+        design_vars = {name: np.atleast_1d(p.get_val(name)).tolist()
+                       for name in p.model.get_design_vars(use_prom_ivc=True)}
+        outputs = {name: np.atleast_1d(p.get_val(name)).tolist()
+                   for name in ["total_distance", "range", "LD", "weight", "area", "span", "x_cg",
+                                "cruise.CL", "cruise.CD", "cruise.alpha_trim", "cruise.elevator",
+                                "cruise.static_margin", "lowspeed.CL", "lowspeed.CD",
+                                "lowspeed.alpha_trim", "lowspeed.elevator", "lowspeed.V",
+                                "lowspeed.V_stall", "lowspeed.stall_wing.margin_max"]}
+        with open(out / "design.json", "w") as fid:
+            json.dump({"design_vars": design_vars, "outputs": outputs}, fid, indent=2)
+
+        # --- Final geometry (the cruise OptVL object holds the current design) --- #
+        final_ovl = p.model.cruise.ovl.options["ovl"]
+        final_ovl.write_geom_file(str(out / "final_cruise.avl"))
+
+        # --- Plots --- #
+        plot_planforms([self.baseline_ovl, final_ovl], labels=["baseline", "final"],
+                       colors=["tab:gray", "tab:blue"], filename=out / "planform.png")
+        plot_geometry_3d(final_ovl, filename=out / "geometry_3d.png")
+
+        # Sectional cl. Strip y-locations come from each condition's OptVL object
+        # (both hold the current design after run_model).
+        cruise_strips = p.model.cruise.ovl.options["ovl"].get_strip_forces()
+        low_strips = p.model.lowspeed.ovl.options["ovl"].get_strip_forces()
+        surfaces = []
+        for surf, surf_name in (("wing", "Wing"), ("tail", "Tail")):
+            surfaces.append({
+                "name": surf_name,
+                "y_cruise": cruise_strips[surf_name]["Y LE"],
+                "cl_cruise": p.get_val(f"cruise.ovl.{surf}_cl"),
+                "y_low": low_strips[surf_name]["Y LE"],
+                "cl_low": p.get_val(f"lowspeed.ovl.{surf}_cl"),
+                "cl_max": p.get_val(f"lowspeed.stall_{surf}.cl_max"),
+                # Negative stall only matters for the tail (it carries a download)
+                "cl_min": p.get_val(f"lowspeed.stall_{surf}.cl_min") if surf == "tail" else None,
+            })
+        plot_sectional_cl(surfaces, filename=out / "sectional_cl.png")
+
+        print(f"Saved design.json, final_cruise.avl and the plots to {out.resolve()}")
+
+
+    def print_summary(self):
+        """Print the main results of the current point."""
+        p = self.prob
+
+        def val(name):
+            return np.atleast_1d(p.get_val(name))
+
+        print("\n" + "=" * 70)
+        print(f"  Objective  total_distance   = {val('total_distance')[0]:10.2f} m")
+        print(f"  Range                       = {val('range')[0] / 1e3:10.1f} km  (L/D = {val('LD')[0]:.2f})")
+        print(f"  Weight                      = {val('weight')[0]:10.1f} N")
+        print(f"  Wing area / span            = {val('area')[0]:10.3f} m^2 / {val('span')[0]:.3f} m")
+        print("-" * 70)
+        print("  Cruise:   V = {:6.2f} m/s  CL = {:.4f}  CD = {:.5f}  alpha = {:6.2f} deg  elev = {:6.2f} deg  SM = {:.3f}".format(
+            val("V_cruise")[0], val("cruise.CL")[0], val("cruise.CD")[0],
+            val("cruise.alpha_trim")[0], val("cruise.elevator")[0], val("cruise.static_margin")[0]))
+        print("  Lowspeed: V = {:6.2f} m/s  CL = {:.4f}  CD = {:.5f}  alpha = {:6.2f} deg  elev = {:6.2f} deg  flap = {:5.1f} deg".format(
+            val("lowspeed.V")[0], val("lowspeed.CL")[0], val("lowspeed.CD")[0],
+            val("lowspeed.alpha_trim")[0], val("lowspeed.elevator")[0], val("delta_flap")[0]))
+        print("  Max wing stall margin (cl - cl_max) = {:+.4f}".format(val("lowspeed.stall_wing.margin_max").max()))
+        print("  Max tail stall margin               = {:+.4f} / {:+.4f}".format(
+            val("lowspeed.stall_tail.margin_max").max(), val("lowspeed.stall_tail.margin_min").max()))
+        print("=" * 70 + "\n")

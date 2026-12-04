@@ -13,8 +13,9 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from stolpop.problem_2 import stolProblem
-
+# from src.stolpop.problem_2 import stolProblem
+# Changing this to raymer to test
+from src.stolpop.problem_2_raymer import stolProblem
 
 stol_options = SimpleNamespace(
     # Root + tip wing sections with a full-span flap, 8 spanwise panels
