@@ -8,3 +8,6 @@ dist/
 venv/
 .pytest_cache/
 .ipynb_checkpoints/
+# OpenMDAO run outputs and optimization results
+*_out/
+results_2/

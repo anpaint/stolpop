@@ -1,0 +1,256 @@
+"""
+SolveOVL: runs one trimmed OptVL (AVL) analysis for one flight condition.
+
+Two flight conditions are supported (option "condition"):
+
+    "cruise"   : alpha is solved so that CL = W / (q * Sref)    (level flight)
+                 elevator is solved so that Cm = 0             (trim)
+                 flap is retracted (0 deg)
+
+    "lowspeed" : alpha is a design variable (input "alpha")
+                 elevator is solved so that Cm = 0             (trim)
+                 flap is deployed to the input "delta_flap"
+
+Besides the total coefficients, the component outputs strip (spanwise) data
+for one half of the wing and tail. The strip data is what the NeuralFoil
+stall-margin and profile-drag subsystems use.
+
+Derivatives
+-----------
+OptVL's adjoint only covers total forces and stability derivatives, not strip
+data, so this component uses OpenMDAO finite differences. The trim
+tolerance is set very tight so solver noise is far below the FD step.
+"""
+
+import numpy as np
+import openmdao.api as om
+from optvl import OVLSolver
+
+
+def control_strip_mask(ovl: OVLSolver, surf_name: str, control_name: str) -> np.ndarray:
+    """
+    Boolean mask of the strips (one half of a surface) that carry a control surface.
+
+    In AVL a control surface spans between consecutive sections that both list
+    it. Because the planform parametrization scales the sections but never adds
+    or removes strips, this mask only depends on the strip index and can be
+    computed once at setup.
+    """
+    control_index = ovl.get_control_names().index(control_name) + 1  # AVL uses 1-based indices
+
+    # Spanwise location of every section that lists this control
+    yles = np.asarray(ovl.get_surface_param(surf_name, "yles"), dtype=float)
+    has_control = [
+        control_index in np.atleast_1d(ovl.get_con_surf_param(surf_name, i, "icontd"))
+        for i in range(len(yles))
+    ]
+    y_with_control = yles[has_control]
+
+    # Spanwise location of every strip
+    with np.errstate(divide="ignore", invalid="ignore"):
+        y_strip = ovl.get_strip_forces()[surf_name]["Y LE"]
+
+    if y_with_control.size < 2:
+        return np.zeros(len(y_strip), dtype=bool)
+
+    return (y_strip >= y_with_control.min()) & (y_strip <= y_with_control.max())
+
+
+class SolveOVL(om.ExplicitComponent):
+    """
+    Trimmed OptVL analysis of one flight condition (see module docstring).
+    """
+
+    def initialize(self):
+        # Solver instance (each condition needs its own OVLSolver)
+        self.options.declare("ovl", types=OVLSolver, recordable=False)
+        self.options.declare("condition", values=["cruise", "lowspeed"])
+
+        # Names exactly as written in the .avl file
+        self.options.declare("wing_name", types=str, default="Wing")
+        self.options.declare("tail_name", types=str, default="Tail")
+        self.options.declare("flap_name", types=str, default="flap")
+        self.options.declare("elevator_name", types=str, default="elevator")
+
+        # Atmosphere for this condition
+        self.options.declare("rho", types=float, default=1.225, desc="Air density [kg/m^3]")
+        self.options.declare("T", types=float, default=288.15, desc="Air temperature [K]")
+        self.options.declare("gamma", types=float, default=1.4, desc="Ratio of specific heats")
+        self.options.declare("R", types=float, default=287.0, desc="Gas constant [J/(kg K)]")
+
+        # Low speed Mach is fixed: the low speed velocity is computed *after* this
+        # component (from CL), and Mach ~0.07 barely changes the VLM result.
+        self.options.declare("mach_lowspeed", types=float, default=0.07)
+
+        # Numerical settings
+        self.options.declare("trim_tol", types=float, default=1e-12, desc="AVL trim Newton tolerance")
+        # Each AVL solve is the expensive part (~0.5 s for the baseline mesh), so
+        # forward differences are used: half the cost of central, and with the
+        # tight trim tolerance they match central differences to ~1e-5.
+        self.options.declare("fd_step", types=float, default=1e-6, desc="Finite-difference step")
+        self.options.declare("fd_form", values=["forward", "central"], default="forward")
+
+    def setup(self):
+        ovl = self.options["ovl"]
+        wing = self.options["wing_name"]
+        tail = self.options["tail_name"]
+        condition = self.options["condition"]
+
+        # Run once so the strip arrays exist and their sizes are known
+        ovl.execute_run()
+        with np.errstate(divide="ignore", invalid="ignore"):
+            strips = ovl.get_strip_forces()
+        n_wing_sec = ovl.get_num_sections(wing)
+        n_tail_sec = ovl.get_num_sections(tail)
+        n_wing_strip = len(strips[wing]["Y LE"])
+        n_tail_strip = len(strips[tail]["Y LE"])
+
+        # --- Inputs: geometry (from the geometry parametrization) --- #
+        for name in ("xles", "yles", "zles", "chords"):
+            self.add_input(f"wing_{name}", shape=n_wing_sec, units="m")
+            self.add_input(f"tail_{name}", shape=n_tail_sec, units="m")
+        self.add_input("wing_aincs", shape=n_wing_sec, units="deg", desc="Wing section incidence")
+
+        self.add_input("Sref", val=1.0, units="m**2", desc="Wing planform area")
+        self.add_input("span", val=1.0, units="m", desc="Wing span")
+        self.add_input("x_cg", val=0.0, units="m", desc="CG location (moment reference)")
+        self.add_input("flaphinge_x", val=0.75, desc="Flap hinge x/c")
+        self.add_input("elevatorhinge_x", val=0.6, desc="Elevator hinge x/c")
+
+        # --- Inputs: flight condition --- #
+        if condition == "cruise":
+            self.add_input("V", val=50.0, units="m/s", desc="Cruise velocity")
+            self.add_input("weight", val=1000.0, units="N", desc="Aircraft weight")
+        else:
+            self.add_input("alpha", val=5.0, units="deg", desc="Low speed angle of attack")
+            self.add_input("delta_flap", val=0.0, units="deg", desc="Flap deflection")
+
+        # --- Outputs: totals --- #
+        self.add_output("CL", desc="Trimmed lift coefficient")
+        self.add_output("CDi", desc="Induced drag coefficient")
+        self.add_output("e", desc="Span efficiency")
+        self.add_output("alpha_trim", units="deg", desc="Angle of attack of the solution")
+        self.add_output("elevator", units="deg", desc="Trimming elevator deflection")
+        self.add_output("static_margin", desc="Static margin (x_np - x_cg)/Cref")
+
+        # --- Outputs: strip data (one half of each surface) --- #
+        for surf, n in (("wing", n_wing_strip), ("tail", n_tail_strip)):
+            self.add_output(f"{surf}_cl", shape=n, desc="Strip lift coefficient (strip chord based)")
+            self.add_output(f"{surf}_chord", shape=n, units="m", desc="Strip chord")
+            self.add_output(f"{surf}_area", shape=n, units="m**2", desc="Strip planform area")
+
+        # --- Partials: finite difference (see module docstring) --- #
+        self.declare_partials("*", "*", method="fd",
+                              form=self.options["fd_form"], step=self.options["fd_step"])
+
+    # ------------------------------------------------------------------ #
+    # Helpers that push the current design into OptVL
+    # ------------------------------------------------------------------ #
+    def _set_hinge(self, surf_name, control_name, hinge_x):
+        """Move the hinge of one control surface (only that control) on every section."""
+        ovl = self.options["ovl"]
+        control_index = ovl.get_control_names().index(control_name) + 1
+
+        for i in range(ovl.get_num_sections(surf_name)):
+            controls = np.atleast_1d(ovl.get_con_surf_param(surf_name, i, "icontd"))
+            if control_index not in controls:
+                continue
+            xhinge = np.array(ovl.get_con_surf_param(surf_name, i, "xhinged"), dtype=float)
+            xhinge[controls == control_index] = hinge_x
+            ovl.set_con_surf_param(surf_name, i, "xhinged", xhinge, update_geom=False)
+
+    def _set_geometry(self, inputs):
+        """Planform, incidence, hinges and reference quantities."""
+        ovl = self.options["ovl"]
+        wing = self.options["wing_name"]
+        tail = self.options["tail_name"]
+
+        # Hinges first: set_surface_params() rebuilds the geometry at the end
+        self._set_hinge(wing, self.options["flap_name"], float(inputs["flaphinge_x"][0]))
+        self._set_hinge(tail, self.options["elevator_name"], float(inputs["elevatorhinge_x"][0]))
+
+        ovl.set_surface_params({
+            wing: {
+                "xles": np.array(inputs["wing_xles"], dtype=float),
+                "yles": np.array(inputs["wing_yles"], dtype=float),
+                "zles": np.array(inputs["wing_zles"], dtype=float),
+                "chords": np.array(inputs["wing_chords"], dtype=float),
+                "aincs": np.array(inputs["wing_aincs"], dtype=float),
+            },
+            tail: {
+                "xles": np.array(inputs["tail_xles"], dtype=float),
+                "yles": np.array(inputs["tail_yles"], dtype=float),
+                "zles": np.array(inputs["tail_zles"], dtype=float),
+                "chords": np.array(inputs["tail_chords"], dtype=float),
+            },
+        })
+
+        # Reference values follow the current wing. Moments are taken about the
+        # CG so that the Cm = 0 trim is a trim about the CG.
+        Sref = float(inputs["Sref"][0])
+        span = float(inputs["span"][0])
+        ovl.set_reference_data({
+            "Sref": Sref,
+            "Bref": span,
+            "Cref": Sref / span,  # mean geometric chord
+            "XYZref": np.array([float(inputs["x_cg"][0]), 0.0, 0.0]),
+        })
+
+    def _set_condition(self, inputs):
+        """Flight condition, trim constraints and control settings."""
+        ovl = self.options["ovl"]
+        opt = self.options
+
+        if opt["condition"] == "cruise":
+            V = float(inputs["V"][0])
+            weight = float(inputs["weight"][0])
+            Sref = float(inputs["Sref"][0])
+
+            mach = V / np.sqrt(opt["gamma"] * opt["R"] * opt["T"])
+            CL_required = weight / (0.5 * opt["rho"] * V**2 * Sref)
+
+            ovl.set_parameter("Mach", mach)
+            ovl.set_constraint("alpha", "CL", CL_required)       # alpha -> level flight
+            ovl.set_control_deflection(opt["flap_name"], 0.0)    # flap retracted
+        else:
+            ovl.set_parameter("Mach", opt["mach_lowspeed"])
+            ovl.set_constraint("alpha", "alpha", float(inputs["alpha"][0]))           # alpha fixed
+            ovl.set_control_deflection(opt["flap_name"], float(inputs["delta_flap"][0]))
+
+        # Elevator always trims the pitching moment about the CG
+        ovl.set_constraint(opt["elevator_name"], "Cm", 0.0)
+
+    # ------------------------------------------------------------------ #
+    def compute(self, inputs, outputs):
+        ovl = self.options["ovl"]
+        wing = self.options["wing_name"]
+        tail = self.options["tail_name"]
+
+        self._set_geometry(inputs)
+        self._set_condition(inputs)
+        ovl.execute_run(tol=self.options["trim_tol"])
+
+        # --- Totals --- #
+        totals = ovl.get_total_forces()
+        alpha = ovl.get_parameter("alpha")  # [deg]
+
+        outputs["CL"] = totals["CL"]
+        outputs["CDi"] = totals["CDi"]
+        outputs["e"] = totals["e"]
+        outputs["alpha_trim"] = alpha
+        outputs["elevator"] = ovl.get_control_deflection(self.options["elevator_name"])
+        outputs["static_margin"] = ovl.get_stab_derivs()["static margin"]
+
+        # --- Strips --- #
+        # OptVL divides by the strip CL for a center-of-pressure value we do not
+        # use; a strip with CL = 0 makes it warn, so that warning is silenced.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            strips = ovl.get_strip_forces()
+        for surf, surf_name in (("wing", wing), ("tail", tail)):
+            s = strips[surf_name]
+            outputs[f"{surf}_cl"] = s["CL strip"]
+            outputs[f"{surf}_chord"] = s["chord"]
+            outputs[f"{surf}_area"] = s["area"]
+
+        if not np.isfinite(outputs["CL"]):
+            raise om.AnalysisError(f"OptVL {self.options['condition']} trim failed")
