@@ -6,8 +6,9 @@ SurfaceProfileDrag
     cd is read from its NeuralFoil drag polar at the strip cl from OptVL:
 
       1. NeuralFoil polar (cl, cd) over a fixed alpha grid at the strip's Re
-      2. keep the attached-flow branch, from the negative stall (min cl)
-         to the positive stall (max cl), where cl increases with alpha
+      2. keep the attached-flow branch, from the first negative stall to
+         the first positive stall (walking out from alpha = 0), where cl
+         increases with alpha
       3. PCHIP interpolant cd(cl) through that branch, evaluated at the OptVL cl
 
         CDp_surface = 2 * sum( cd_i * area_i ) / Sref
@@ -32,26 +33,27 @@ import openmdao.api as om
 import aerosandbox as asb
 from scipy.interpolate import PchipInterpolator
 
-from .neuralfoil_tools import airfoil_with_control, run_neuralfoil
+from .neuralfoil_tools import airfoil_with_control, run_neuralfoil, first_stall_indices
 
 
-def polar_cd_at_cl(cl_polar, cd_polar, cl_target):
+def polar_cd_at_cl(cl_polar, cd_polar, cl_target, alpha_grid):
     """
     cd and dcd/dcl at a target cl, from one strip's NeuralFoil polar.
 
     Args:
-        cl_polar:  cl over the alpha grid (increasing alpha)
-        cd_polar:  cd over the alpha grid
-        cl_target: cl to evaluate at (from OptVL)
+        cl_polar:   cl over the alpha grid (increasing alpha)
+        cd_polar:   cd over the alpha grid
+        cl_target:  cl to evaluate at (from OptVL)
+        alpha_grid: angles of attack of the polar [deg]
 
     Returns:
         cd, dcd_dcl
     """
-    # Attached-flow branch: between negative stall (min cl) and positive stall (max cl)
-    i_min = np.argmin(cl_polar)
-    i_max = np.argmax(cl_polar)
-    cl_branch = cl_polar[i_min:i_max + 1]
-    cd_branch = cd_polar[i_min:i_max + 1]
+    # Attached-flow branch: between the FIRST negative and positive stall
+    # (same stall points as the StallMargin constraint)
+    i_neg, i_pos = first_stall_indices(cl_polar, alpha_grid)
+    cl_branch = cl_polar[i_neg:i_pos + 1]
+    cd_branch = cd_polar[i_neg:i_pos + 1]
 
     # The interpolant needs strictly increasing cl. Keep a point only if it
     # rises at least min_dcl above the last kept point. This drops small
@@ -161,7 +163,7 @@ class SurfaceProfileDrag(om.ExplicitComponent):
             # Read each strip's polar at its own cl
             strip_index = np.flatnonzero(mask)
             for k, i in enumerate(strip_index):
-                cd[i], dcd_dcl[i] = polar_cd_at_cl(cl_polars[k], cd_polars[k], cl[i])
+                cd[i], dcd_dcl[i] = polar_cd_at_cl(cl_polars[k], cd_polars[k], cl[i], alpha_grid)
 
         return cd, dcd_dcl
 
