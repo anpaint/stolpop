@@ -72,10 +72,9 @@ class Aerodynamics(om.ExplicitComponent):
         # Fixed Geometry Inputs
         self.options.declare("airfoil_wing",recordable = False, desc = "Aerosandbox Airfoil" ) 
         self.options.declare("airfoil_tail",recordable = False, desc = 'Aerosandbox Airfoil' ) 
-        self.options.declare("eta_flap_start", types=float, default=0.0, desc="Inboard end of flap, fraction of semispan")
         self.options.declare("Amax_fus", types = float, default= 1.0, desc = "Max Cross-section Area of Fuselage", units = "m**2")
-        self.options.declare("l_fus", types = float, default= 1.0, desc = "Max Cross-section Area of Fuselage", units = "m**2") # Is allowed to be changed by the optimizer?
-        self.options.declare("Swet_fus", types = float, default= 1.0, desc = "Wet Area of Fuselage", units = "m**2")            # Is allowed to be changed by the optimizer?
+        self.options.declare("l_fus", types = float, default= 1.0, desc = "Max Cross-section Area of Fuselage", units = "m**2")
+        self.options.declare("Swet_fus", types = float, default= 1.0, desc = "Wet Area of Fuselage", units = "m**2")           
 
         # Universals
         self.options.declare("gamma", types =float, default = 1.4, desc = "Specific Heats Ratio")
@@ -99,7 +98,11 @@ class Aerodynamics(om.ExplicitComponent):
 
         self.add_input("delta_flap", desc = "Flap Angle")
         self.add_input("flaphinge_x", desc = "X Location of Flap Hinge on Wing")
-        self.add_input("eta_flap", desc = "Eta for Flaps")
+
+        # Tail Params
+        for name in ("tail_xles", "tail_yles", "tail_zles", "tail_chords"):
+                self.add_input(name, shape_by_conn=True, units="m")
+
         self.add_input("elevatorhinge_x", desc = "Hinge Location for Elevator")
     
         # Flight Conditions
@@ -123,18 +126,17 @@ class Aerodynamics(om.ExplicitComponent):
 
 
     # Need to Set Params in OVl imports
-    def _update_ovl(self,ovl, inputs):
+    def _update_ovl(self, ovl, inputs):
+        """Push the current design into an OptVL instance"""
         wing = self.options["wing_name"]
-        ovl.set_surface_params({wing: {k: np.array(inputs[k], dtype=float)
-                                       for k in ("xles", "yles", "zles", "chords", "aincs")}})
-        Sref = _scalar(inputs["Sref"])
-
-        xyz = np.array(ovl.get_reference_data()["XYZref"], dtype=float)
-        xyz[0] = _scalar(inputs["x_cg"])
-        ovl.set_reference_data({"Sref": Sref,
-                                "Bref": _scalar(inputs["span"]),
-                                "Cref": Sref / _scalar(inputs["span"]),
-                                "XYZref": xyz})
+        tail = self.options["tail_name"]
+        ovl.set_surface_params({
+            wing: {k: np.array(inputs[k], dtype=float)
+                   for k in ("xles", "yles", "zles", "chords", "aincs")},
+            tail: {k: np.array(inputs[f"tail_{k}"], dtype=float)
+                   for k in ("xles", "yles", "zles", "chords")},
+        })
+        # reference values below are unchanged: Sref, Bref and Cref stay wing-based
         
     def _set_hinge(self, ovl, surf, x_hinge):
         """Move the hinge line of every control section on a surface"""
@@ -175,8 +177,6 @@ class Aerodynamics(om.ExplicitComponent):
         delta_flap      = _scalar(inputs["delta_flap"])
         flaphinge_x     = _scalar(inputs["flaphinge_x"])
         elevatorhinge_x = _scalar(inputs["elevatorhinge_x"])
-        etas_flap       = (self.options["eta_flap_start"],_scalar(inputs['eta_flap']))
-        semispan = 0.5 * _scalar(inputs["span"])
 
 
         # Universals
@@ -187,10 +187,14 @@ class Aerodynamics(om.ExplicitComponent):
 
         # Options and Solvers
         neuralfoil_options = self.options["neuralfoil_options"]
+
         ovl_low            = self.options["ovl_low"]
         ovl_cruise         = self.options["ovl_cruise"]
 
-
+        # -- Update OVL Inputs -- #
+        self._update_ovl(ovl_low, inputs)
+        self._update_ovl(ovl_cruise, inputs)
+        
         # -- Lowspeed Analysis -- #
 
         # Compute Reynolds number
@@ -207,7 +211,7 @@ class Aerodynamics(om.ExplicitComponent):
             airfoil=airfoil_wing,          # Airfoil AeroSandbox object
             hinge_x=flaphinge_x,          # Flap hinge x/c location [-]
             flap_detent=delta_flap,  # flap deployment angle [deg]
-            etas_flap=etas_flap,       # eta (y/(b/2)) locations of flapped sections [-]
+            etas_flap=[0,1],       # eta (y/(b/2)) locations of flapped sections [-]
             trim=True,                # Trim with elevator toggle
             CL_range=np.array([0.5, 1.8]),         # CL range to check for CLmax
             dCL=0.005,                             # CL increment
@@ -228,13 +232,13 @@ class Aerodynamics(om.ExplicitComponent):
             strip_wing=low_strip_wing,
             airfoil_wing=airfoil_wing,     # Airfoil AeroSandbox object
             delta_flap=delta_flap,
-            etas_flap=etas_flap,
+            etas_flap=[0,1],
             flaphinge_x=flaphinge_x, 
             strip_tail=low_strip_tail,
             delta_elevator=low_delta_elevator, 
             elevatorhinge_x=elevatorhinge_x,
             airfoil_tail=airfoil_tail,     # Airfoil AeroSandbox object
-            CDi=low_total_forces['CDi'],   # NOTE: Make sure with andrew this is what I think it is
+            CDi=low_total_forces['CDi'],
             Amax_fus=Amax_fus,
             l_fus=l_fus,
             S_wetfus = Swet_fus,
@@ -276,7 +280,7 @@ class Aerodynamics(om.ExplicitComponent):
             strip_wing=cruise_strip_wing,
             airfoil_wing=airfoil_wing,     # Airfoil AeroSandbox object
             delta_flap=0.00,
-            etas_flap=etas_flap,
+            etas_flap=[0,1],
             flaphinge_x=flaphinge_x, 
             strip_tail=cruise_strip_tail,
             delta_elevator=cruise_delta_elevator, 

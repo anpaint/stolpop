@@ -2,7 +2,7 @@ import numpy as np
 import openmdao.api as om
 import os
 import copy
-from optvl import OVLMeshReader, OVLGroup, OVLSolver
+from optvl import OVLMeshReader, OVLGroup, OVLSolver, Differencer
 
 # Import Classes From Method Files
 from methods.mass import MassProperties
@@ -38,17 +38,52 @@ class stolProblem():
         model.add_subsystem(
             "geom_param",
             GeometryParametrizationComp(), 
-            promotes_inputs = ["yles_in","root_chord", ("c/4_sweep","c_4_sweep"), "taper_ratio", "dihedral", "b", "eta_flap" ],
-            promotes_outputs = ["xles_out", "yles_out", "zles_out", "chords_out", "span"], # b and span here as the in and out might need to get changed
-        )
+            promotes_inputs = [("wing_yles_in", "yles_in"), 
+                               ("wing_root_chord", "root_chord") , 
+                               ("wing_c/4_sweep","c_4_sweep"), 
+                               ("wing_taper_ratio", "taper_ratio"), 
+                               ("wing_dihedral", 
+                                "dihedral"), 
+                                "b", 
+                                "tail_yles_in", 
+                                "tail_root_chord", 
+                                ("tail_c/4_sweep", "tail_c_4_sweep"), 
+                                "tail_taper_ratio", 
+                                "tail_dihedral", 
+                                "tail_b", 
+                                "tail_x_root", 
+                                "tail_z_root"  ],
 
+            promotes_outputs = [("wing_xles_out"  ,"xles_out"   ), 
+                                ("wing_yles_out"  ,"yles_out"   ), 
+                                ("wing_zles_out"  ,"zles_out"   ), 
+                                ("wing_chords_out","chords_out" ), 
+                                "span",  
+                                "tail_xles_out", 
+                                "tail_yles_out", 
+                                "tail_zles_out", 
+                                "tail_chords_out"], # b and span here as the in and out might need to get changed
+        )    
         # Mass
         dens_cons = 100.0 # CHANGE LATER
+        tail_dens = 20
         model.add_subsystem(
             "mass_prop",
-            MassProperties(density = dens_cons), 
-            promotes_inputs = [("xles", "xles_out"),("yles", "yles_out"), ("chords", "chords_out" ), "x_cg_offset"],
-            promotes_outputs = ["x_cg", "weight", "area"], # b and span here as the in and out might need to get changed
+            MassProperties(density = dens_cons, tail_density = tail_dens), 
+            promotes_inputs = [("xles", "xles_out"),
+                               ("yles", "yles_out"), 
+                               ("chords", "chords_out" ), 
+                               ("tail_xles", "tail_xles_out"),
+                               ("tail_yles", "tail_yles_out"),
+                               ("tail_chords", "tail_chords_out"),
+                                "x_cg_offset"],
+
+            promotes_outputs = ["x_cg", 
+                                "weight", 
+                                "area",
+                                "tail_area",
+                                "tail_mass",
+                                "tail_x_cg"], # b and span here as the in and out might need to get changed
         )
         # Range
 
@@ -119,52 +154,71 @@ class stolProblem():
                          airfoil_wing= af_wing, # TODO: Add Airfoil Files
                          airfoil_tail= af_wing,
             ),
-            promotes_inputs=[("xles", "xles_out"), ("yles", "yles_out"), ("zles", "zles_out"),("chords", "chords_out"), "aincs", ("Sref", "area"), "span", "x_cg", "delta_flap", "flaphinge_x", "eta_flap", "elevatorhinge_x", "weight", "V_low", "V_cruise" ],
+            promotes_inputs=[("xles", "xles_out"), 
+                             ("yles", "yles_out"), 
+                             ("zles", "zles_out"),
+                             ("chords", "chords_out"), 
+                             "aincs", 
+                             ("Sref", "area"), 
+                             "span", 
+                             "x_cg", 
+                             "delta_flap", 
+                             "flaphinge_x", 
+                             ("tail_xles",   "tail_xles_out"), 
+                             ("tail_yles",   "tail_yles_out"), 
+                             ("tail_zles",   "tail_zles_out"),
+                             ("tail_chords", "tail_chords_out"),
+                             "elevatorhinge_x", 
+                             "weight", 
+                             "V_low", 
+                             "V_cruise" ],
             promotes_outputs = ["CLmax", "CDtot_low", "alpha_low", "e_low", "CL_cruise", "CDtot_cruise" ]
         )
 
-        ######## Connections ########
+        ##### Starting Values #####
+        # Take this with a grain of salt, gonna need to go back to this
+        model.set_input_defaults("root_chord", val=float(wing["chords"][0]))
+        model.set_input_defaults("taper_ratio", val=1.0)
+        model.set_input_defaults("c_4_sweep", val=0.0, units="deg")
+        model.set_input_defaults("dihedral", val=0.0)
+        model.set_input_defaults("b", val=2.0 * float(yles0[-1] - yles0[0]), units="m")
+        model.set_input_defaults("V_low", val=25.0, units="m/s")
+        model.set_input_defaults("V_cruise", val=60.0, units="m/s")
 
-        # Mesh Read to Geometry
-        model.connect("mesh.Wing:yles", ["geom_param.yles_in"])
-
-        # Geometry to Weight
-        model.connect("geom_param.xles_out", ["mass_prop.xles"])
-        model.connect("geom_param.xles_out", ["mass_prop.yles"])
-        model.connect("geom_param.xles_out", ["mass_prop.chords"])
-
-        # Mass to Objective 
-        model.connect("mass_prop.weight", ["field_perf.weight"])
-        model.connect("mass_prop.area",   ["dist.Sref"])
-
-
-        # Low speed to Objective
-        model.connect("lowspeed_eval.CL", ["dist.CL"])
-        # TODO: Add e here to connectivity
-
-        # Low Speed and Cruise to Respective Drag Buildups
-        model.connect("lowspeed_eval.CD", ["drag_build_lowspeed.CD"])
-        model.connect("cruise_eval.CD",   ["drag_build_cruise.CD"])
-        
-
-        
+        model.set_input_defaults("delta_flap", val=30.0, units="deg")
+        model.set_input_defaults("flaphinge_x", val=float(0.75))
+        model.set_input_defaults("elevatorhinge_x", val=0.7)
 
         # Design Variables
-        model.add_design_var("geom_param.c/4_sweep"  , lower=0.0, upper=1.0)
-        model.add_design_var("geom_param.taper_ratio", lower=0.1, upper=1.0)
-        model.add_design_var("geom_param.root_chord" , lower=0.5, upper=4.0)
-        model.add_design_var("geom_dvs.aincs",         lower=-15, upper=15)
-        model.add_design_var("aero_dvs.alpha_lowspeed",lower=-15, upper=25)
-        model.add_design_var("aero_dvs.v_lowspeed",    lower=0.1, upper=100)
+        
+        # Main Wing
+        model.add_design_var("c_4_sweep",   lower=0.0, upper=1.0)
+        model.add_design_var("taper_ratio", lower=0.3, upper=1.0)
+        model.add_design_var("root_chord",  lower=0.5, upper=4.0)
+        model.add_design_var("b",           lower=6.0, upper=14.0) 
+        model.add_design_var("aincs",       lower=-5.0, upper=8.0)
+        
 
+        # Flap
+        model.add_design_var("delta_flap",         lower = 10.0, upper = 40.0)
+        model.add_design_var("flaphinge_x",        lower = 0.65, upper = 0.85)
+        model.add_design_var("elevatorhinge_x",    lower = 0.55, upper = 0.80)
+        
+        # Tail    
+        model.add_design_var("tail_c_4_sweep",   lower=0.0, upper=1.0)
+        model.add_design_var("tail_taper_ratio", lower=0.3, upper=1.0)
+        model.add_design_var("tail_root_chord",  lower=0.5, upper=4.0)
+        model.add_design_var("tail_b",           lower=6.0, upper=14.0) 
 
         # Constraints
-        model.add_constraint("range.range")
+    
+        model.add_constraint("range", lower = 740e3, ref = 740e3)
         model.add_constraint("stall.section_margin", upper=0.0)
+        model.add_constraint("differ_aincs.diff_vec", upper = 0.0, linear = True) # Twist Can Only Decrease
 
 
         # Objective
-        model.add_objective("dist.total_distance", scaler=-1e-2)
+        model.add_objective("total_distance", ref = 100)
 
 
         # Define model as problem class attribute
@@ -206,12 +260,12 @@ class stolProblem():
         prob.driver.recording_options["record_desvars"] = record_design_variables
 
         # Setup the problem
-        prob.setup(mode="rev")
+        prob.setup(mode="fwd")
 
         # Run the optimization
         prob.run_driver()
 
         self.prob = prob
 
-        returncj
+        return prob
 

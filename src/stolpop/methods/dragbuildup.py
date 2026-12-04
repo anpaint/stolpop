@@ -11,7 +11,6 @@ def dragbuildup(
         strip_wing: dict,
         airfoil_wing: asb.Airfoil,     # Airfoil AeroSandbox object
         delta_flap: float,
-        etas_flap: np.array | list | tuple,
         flaphinge_x: float, 
         strip_tail: dict,
         delta_elevator: float, 
@@ -23,6 +22,7 @@ def dragbuildup(
         S_wetfus: float,
         neuralfoil_options: dict,
         alpha_range=(-30, 30), dalpha=0.25, 
+        etas_flap: np.array | list | tuple=[0,1],
         ):
     """
     Drag build-up function
