@@ -1,15 +1,15 @@
-from src.stolpop import problem
+from src.stolpop.problem import STOLProblem
 from types import SimpleNamespace
 
 
 stol_options = SimpleNamespace(
-    geo_file="Project/stolpop/data/geometry/cfc025_etaf08.avl"
+    geo_file="data/geometry/cfc025_etaf08.avl"
 )
 
 solver_options = SimpleNamespace()
 
 # Build the problem
-problem = problem(stol_options, solver_options)
+problem =STOLProblem(stol_options, solver_options)
 
 # Run optimization
 prob = problem.optimize(

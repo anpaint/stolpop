@@ -1,7 +1,7 @@
 import numpy as np
 import openmdao.api as om
 
-from methods.planform import planform
+from .planform import planform
 
 class GeometryParametrizationComp(om.ExplicitComponent):
 

@@ -3,8 +3,8 @@ import neuralfoil as nf
 import openmdao.api as om
 from optvl import OVLSolver
 
-from methods.dragbuildup import dragbuildup
-from methods.stall import stall
+from .dragbuildup import dragbuildup
+from .stall import stall
 
 
 
@@ -181,7 +181,7 @@ class Aerodynamics(om.ExplicitComponent):
         # Universals
         gamma     = self.options["gamma"]
         R         = self.options["R"]
-        Wairplane = inputs["weight"]
+        Wairplane = _scalar(inputs["weight"])
         Mairplane = Wairplane/9.81
 
 
@@ -194,10 +194,10 @@ class Aerodynamics(om.ExplicitComponent):
         # -- Update OVL Inputs -- #
         self._update_ovl(ovl_low, inputs)
         self._update_ovl(ovl_cruise, inputs)
-        ovl_cruise.set_parameter("Mass") = Mairplane
-        ovl_cruise.set_parameter("X CG") = inputs['x_cg']
-        ovl_low.set_parameter("Mass") = Mairplane
-        ovl_low.set_parameter("X CG") = inputs['x_cg']
+        ovl_cruise.set_parameter("mass", Mairplane)
+        ovl_cruise.set_parameter("X cg", _scalar(inputs['x_cg']))
+        ovl_low.set_parameter("mass" , Mairplane)
+        ovl_low.set_parameter("X cg", _scalar(inputs['x_cg']))
         
         # -- Lowspeed Analysis -- #
 
@@ -264,7 +264,7 @@ class Aerodynamics(om.ExplicitComponent):
         cruise_CL = Wairplane/(q_cruise*Sref)
 
         # Cruise OptVL assessment
-        ovl_cruise.set_parameter("Mach", cruise_Mach)
+        ovl_cruise.set_parameter("Mach", _scalar(cruise_Mach))
         ovl_cruise.set_trim_condition("CL", cruise_CL)
         ovl_cruise.set_control_deflection("flap", 0.00)
         ovl_cruise.set_constraint("elevator", "Cm", 0.00)

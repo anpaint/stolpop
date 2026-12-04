@@ -37,7 +37,7 @@ class Range(om.JaxExplicitComponent):
     def compute_primal(self, CL, CD, weight ):
     
         eta = self.options["prop_eff"]
-        ff  = self.options["fuel_fraction"]
+        ff  = self.options["fuel_frac"]
         sfc = self.options["sfc"]
         g = 9.81
 
@@ -47,6 +47,6 @@ class Range(om.JaxExplicitComponent):
         W1 = weight
 
         cp = sfc*g
-        rng = (eta/cp)*LD*jnp.log(W0/W1)
-        return rng, LD
+        range = (eta/cp)*LD*jnp.log(W0/W1)
+        return range, LD
       

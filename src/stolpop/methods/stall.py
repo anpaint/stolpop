@@ -2,9 +2,12 @@ import numpy as np
 import aerosandbox as asb
 import neuralfoil as nf
 from optvl import OVLSolver
-from methods.section_clmax import section_clmax
-from utilities.printout_formats import (row, header)
+from .section_clmax import section_clmax
+from ..utilities.printout_formats import (row, header)
 
+def _scalar(x):
+    """OpenMDAO hands out shape-(1,) arrays; OptVL setters need plain floats"""
+    return float(np.asarray(x).item())
 
 def stall(
         ovl: OVLSolver,           # OptVL solver isntance to use
@@ -46,7 +49,7 @@ def stall(
 
 
     # Set Mach number
-    ovl.set_parameter("Mach", Mach)
+    ovl.set_parameter("Mach", _scalar(Mach))
 
     # Trim if specified
     if trim:
@@ -99,7 +102,7 @@ def stall(
         ovl.execute_run()
 
         # Get sectional cl's
-        strips = ovl.get_strip_forces()["wing"]
+        strips = ovl.get_strip_forces()["Wing"]
         cl_strip = np.asarray(strips["CL strip"])
         ratio = np.max(np.where(look_mask, cl_strip / clmax_strips, -np.inf))
 

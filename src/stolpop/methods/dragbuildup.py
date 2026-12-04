@@ -1,7 +1,7 @@
 import numpy as np
 import neuralfoil as nf
 import aerosandbox as asb
-from methods.section_cd import section_cd
+from .section_cd import section_cd
 
 
 def dragbuildup(

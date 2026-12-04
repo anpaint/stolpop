@@ -45,7 +45,7 @@ class FieldPerformance(om.JaxExplicitComponent):
             self.options["density"]
         )
 
-    def compute_primal(self, weight, CL, CD, e, Sref, alpha, span, v_lowspeed):
+    def compute_primal(self, weight, CL, CD, e, Sref, span, v_lowspeed):
         
         # Given Parameters
         T = self.options["thrust"]

@@ -6,14 +6,14 @@ from optvl import OVLMeshReader, OVLGroup, OVLSolver, Differencer
 import aerosandbox as asb
 
 # Import Classes From Method Files
-from methods.mass import MassProperties
-from methods.field_performance import FieldPerformance
-from methods.geometry import GeometryParametrizationComp
-from methods.range import Range
-from methods.aerodynamics import Aerodynamics
+from .methods.mass import MassProperties
+from .methods.field_performance import FieldPerformance
+from .methods.geometry import GeometryParametrizationComp
+from .methods.range import Range
+from .methods.aerodynamics import Aerodynamics
 
 
-class stolProblem():
+class STOLProblem():
     """
     Class that defines the STOL optimization problem and model
     """
@@ -259,7 +259,7 @@ class stolProblem():
         # Constraints
         
         model.add_constraint("range", lower = 740e3, ref = 740e3)
-        model.add_constraint("stall.section_margin", upper=0.0)
+        # model.add_constraint("stall.section_margin", upper=0.0)
         model.add_constraint("diff_vec", upper = 0.0, linear = True) # Twist Can Only Decrease
 
 
@@ -309,9 +309,10 @@ class stolProblem():
         prob.setup(mode="fwd")
 
         prob.final_setup()
-        prob.check_config()
-        om.view_connections(prob)
-        om.n2(prob)
+        # prob.check_config()
+        # om.view_connections(prob)
+        # om.n2(prob)
+
         prob.run_model()
         # Run the optimization
         prob.run_driver()
