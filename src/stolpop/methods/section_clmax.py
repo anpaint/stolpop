@@ -6,7 +6,8 @@ def section_clmax(coords, chords, Re_l, alpha_grid, neuralfoil_options):
     """
     Batched Clmax of one airfoil shape at many chords. Returns array len(chords).
     """
-
+    if chords.size == 0:
+        return np.array([0.0])
     chords = np.asarray(chords, dtype=float)
     alpha_cases = np.tile(alpha_grid, len(chords))
     Re_cases = np.repeat(Re_l * chords, len(alpha_grid))

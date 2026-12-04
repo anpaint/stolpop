@@ -22,7 +22,7 @@ def dragbuildup(
         S_wetfus: float,
         neuralfoil_options: dict,
         alpha_range=(-30, 30), dalpha=0.25, 
-        etas_flap: np.array | list | tuple=[0,1],
+        etas_flap: np.ndarray | list | tuple=[0,1],
         ):
     """
     Drag build-up function
@@ -53,8 +53,8 @@ def dragbuildup(
     Re_wing = Re_l*chords_wing
 
     # Get flapped sections
-    b = np.max(np.asarray(strip_wing["Y LE"]))
-    eta = b/2
+    y = np.asarray(strip_wing["Y LE"])
+    eta = np.abs(y)/y.max()
     flapped = (eta >= etas_flap[0]) & (eta <= etas_flap[1]) & (delta_flap != 0.0)
 
     # Clean and flapped section shapes
@@ -94,7 +94,7 @@ def dragbuildup(
     tail_area_sum = np.sum(cds_tail*areas_tail)
     CDp_tail = tail_area_sum/Sref
 
-    # -- Total CD --
+    # -- Total CD -- #
     CDptot = CDp_wing + CDp_tail + CDp_fus # Total parasitic drag
     CD_lp = CDptot*0.10 # 10% Leak and protuberance drag
     CDp_tot = CDptot + CD_lp # Total parasitic drag

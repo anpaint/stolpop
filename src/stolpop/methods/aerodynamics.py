@@ -48,7 +48,6 @@ class Aerodynamics(om.ExplicitComponent):
         
 
         # Dictionary Inputs and OVL Instances
-        self.options.declare("geom_dictionary", types = dict, default = None, recordable = False)
         self.options.declare("neuralfoil_options", types = dict, default = None, recordable = False)
         self.options.declare("ovl_low", types = OVLSolver, recordable = False) # Need to Pass In Geometry Dict and Mass File in from Outside
         self.options.declare("ovl_cruise", types = OVLSolver, recordable = False)
@@ -59,22 +58,22 @@ class Aerodynamics(om.ExplicitComponent):
 
         # Low Speed Flight Conditions
         self.options.declare("mu_low", types =float, default = 1.0, desc = "Dynamic Viscosity at Takeoff")
-        self.options.declare("rho_low", types =float, default = 1.0, desc = "Air Density at Takeoff", units = "kg/(m**3)")
-        self.options.declare("T_low", types =float, default =291.15, desc = "Air Density at Takeoff", units = "K")
+        self.options.declare("rho_low", types =float, default = 1.0, desc = "Air Density at Takeoff")
+        self.options.declare("T_low", types =float, default =291.15, desc = "Air Density at Takeoff")
 
         # Cruise Flight Conditions
-        self.options.declare("h_cruise", types =float, default = 1.0, desc = "Height of Cruise", units = "m")
+        self.options.declare("h_cruise", types =float, default = 1.0, desc = "Height of Cruise")
         self.options.declare("mu_cruise", types =float, default = 1.0, desc = "Dynamic Viscosity at Cruise")
-        self.options.declare("rho_cruise", types =float, default = 1.0, desc = "Air Density at Cruise", units = "kg/(m**3)")
-        self.options.declare("T_cruise", types =float, default =291.15, desc = "Air Density at Cruise", units = "K")
+        self.options.declare("rho_cruise", types =float, default = 1.0, desc = "Air Density at Cruise")
+        self.options.declare("T_cruise", types =float, default =291.15, desc = "Air Density at Cruise")
         
 
         # Fixed Geometry Inputs
         self.options.declare("airfoil_wing",recordable = False, desc = "Aerosandbox Airfoil" ) 
         self.options.declare("airfoil_tail",recordable = False, desc = 'Aerosandbox Airfoil' ) 
-        self.options.declare("Amax_fus", types = float, default= 1.0, desc = "Max Cross-section Area of Fuselage", units = "m**2")
-        self.options.declare("l_fus", types = float, default= 1.0, desc = "Max Cross-section Area of Fuselage", units = "m**2")
-        self.options.declare("Swet_fus", types = float, default= 1.0, desc = "Wet Area of Fuselage", units = "m**2")           
+        self.options.declare("Amax_fus", types = float, default= 1.0, desc = "Max Cross-section Area of Fuselage")
+        self.options.declare("l_fus", types = float, default= 1.0, desc = "Max Cross-section Area of Fuselage")
+        self.options.declare("Swet_fus", types = float, default= 1.0, desc = "Wet Area of Fuselage")           
 
         # Universals
         self.options.declare("gamma", types =float, default = 1.4, desc = "Specific Heats Ratio")
@@ -114,7 +113,7 @@ class Aerodynamics(om.ExplicitComponent):
         
         self.add_output("CLmax", desc = "Low Speed CLMax")
         self.add_output("CDtot_low", desc = "Total CD of Low Speed Case")
-        self.add_output("alpha_low", units="deg")
+        # self.add_output("alpha_low", units="deg")
         self.add_output("e_low", desc = "Oswald Efficiency Parameter at Low Speed")
 
         # NOTE: May need to Add a Thing Here for CL at Low Speed
@@ -183,6 +182,7 @@ class Aerodynamics(om.ExplicitComponent):
         gamma     = self.options["gamma"]
         R         = self.options["R"]
         Wairplane = inputs["weight"]
+        Mairplane = Wairplane/9.81
 
 
         # Options and Solvers
@@ -194,6 +194,10 @@ class Aerodynamics(om.ExplicitComponent):
         # -- Update OVL Inputs -- #
         self._update_ovl(ovl_low, inputs)
         self._update_ovl(ovl_cruise, inputs)
+        ovl_cruise.set_parameter("Mass") = Mairplane
+        ovl_cruise.set_parameter("X CG") = inputs['x_cg']
+        ovl_low.set_parameter("Mass") = Mairplane
+        ovl_low.set_parameter("X CG") = inputs['x_cg']
         
         # -- Lowspeed Analysis -- #
 
@@ -210,7 +214,7 @@ class Aerodynamics(om.ExplicitComponent):
             Mach=low_Mach,                # Mach number
             airfoil=airfoil_wing,          # Airfoil AeroSandbox object
             hinge_x=flaphinge_x,          # Flap hinge x/c location [-]
-            flap_detent=delta_flap,  # flap deployment angle [deg]
+            delta_flap=delta_flap,  # flap deployment angle [deg]
             etas_flap=[0,1],       # eta (y/(b/2)) locations of flapped sections [-]
             trim=True,                # Trim with elevator toggle
             CL_range=np.array([0.5, 1.8]),         # CL range to check for CLmax
@@ -223,7 +227,7 @@ class Aerodynamics(om.ExplicitComponent):
 
         e_low = low_total_forces["e"]
         CLmax = low_total_forces["CL"]
-
+        
         # Drag buildup
         CDtot_low = dragbuildup(
             Re_l=low_Re_l,
@@ -242,7 +246,7 @@ class Aerodynamics(om.ExplicitComponent):
             Amax_fus=Amax_fus,
             l_fus=l_fus,
             S_wetfus = Swet_fus,
-            neuralfoil_option=neuralfoil_options,
+            neuralfoil_options = neuralfoil_options,
             alpha_range=(-30, 30), dalpha=0.25, 
             )
 
@@ -268,8 +272,8 @@ class Aerodynamics(om.ExplicitComponent):
 
         cruise_strip           = ovl_cruise.get_strip_forces()
         cruise_total_forces   = ovl_cruise.get_total_forces()
-        cruise_strip_wing     = cruise_strip['wing']
-        cruise_strip_tail     = cruise_strip['tail']
+        cruise_strip_wing     = cruise_strip[wing]
+        cruise_strip_tail     = cruise_strip[tail]
         cruise_delta_elevator = (ovl_cruise.get_control_deflections())['elevator']
         
         # Drag buildup
@@ -290,7 +294,7 @@ class Aerodynamics(om.ExplicitComponent):
             Amax_fus=Amax_fus,
             l_fus=l_fus,
             S_wetfus = Swet_fus,
-            neuralfoil_option=neuralfoil_options,
+            neuralfoil_options=neuralfoil_options,
             alpha_range=(-30, 30), dalpha=0.25, 
             )
         # Extract Outputs

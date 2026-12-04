@@ -34,7 +34,7 @@ class Range(om.JaxExplicitComponent):
             self.options["fuel_frac"],
         )
 
-    def compute_primal(self, cl, cd, We ):
+    def compute_primal(self, CL, CD, weight ):
     
         eta = self.options["prop_eff"]
         ff  = self.options["fuel_fraction"]
@@ -42,11 +42,11 @@ class Range(om.JaxExplicitComponent):
         g = 9.81
 
         # Assume L/D Estimation of CL/CD
-        LD = cl/cd  
-        W0 = We/(1.0-ff)
-        W1 = We
+        LD = CL/CD
+        W0 = weight/(1.0-ff)
+        W1 = weight
 
         cp = sfc*g
-        rng = (eta/cp)*LD*np.log(W0/W1)
+        rng = (eta/cp)*LD*jnp.log(W0/W1)
         return rng, LD
       

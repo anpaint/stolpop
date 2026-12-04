@@ -13,12 +13,12 @@ def stall(
         airfoil: asb.Airfoil,     # Airfoil AeroSandbox object
         hinge_x: float,           # Flap hinge x/c location [-]
         delta_flap: float = 0,   # flap deployment angle [deg]
-        etas_flap: list | tuple | np.array =[0, 1],     # eta (y/(b/2)) locations of flapped sections [-]
+        etas_flap: list | tuple | np.ndarray =[0, 1],     # eta (y/(b/2)) locations of flapped sections [-]
         trim: bool = True,        # Trim with elevator toggle
-        CL_range: list | tuple | np.array =[0.5, 1.8],  # CL range to check for CLmax
+        CL_range: list | tuple | np.ndarray =[0.5, 1.8],  # CL range to check for CLmax
         dCL: float = 0.005,       # CL increment
-        alpha_range: list | tuple| np.array = [0,30],   # alpha range to check for clmax [deg]
-        dalpha: float =0.1,       # alpha increment [deg]
+        alpha_range: list | tuple| np.ndarray = [0,30],   # alpha range to check for clmax [deg]
+        dalpha: float = 0.1,      # alpha increment [deg]
         neuralfoil_options: dict = None, # NeuralFoil run options
         verbose: bool = False,    # Verbose output toggle
         ):
@@ -62,7 +62,7 @@ def stall(
     # One initial run just to get the strip geometry
     ovl.set_trim_condition("CL", CL_range[0])
     ovl.execute_run()
-    strip0 = ovl.get_strip_forces()["wing"]
+    strip0 = ovl.get_strip_forces()["Wing"]
     y = np.asarray(strip0["Y LE"])
     b = np.max(y)*2
     eta = np.abs(y) / (b/2)
@@ -128,7 +128,7 @@ def stall(
         CDv = total_forces["CDv"]
         CM =  total_forces["Cm"]
         strip_wing = strips
-        strip_tail = ovl.get_strip_forces()["tail"]
+        strip_tail = ovl.get_strip_forces()["Tail"]
         if verbose:
             print(row(values=[step, alpha, CL, CD, CDi, CDv, CM, delta_elevator, ratio], COLUMNS=COLUMNS))
 

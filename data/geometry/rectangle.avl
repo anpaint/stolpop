@@ -41,7 +41,7 @@ NACA
 0012
 CONTROL
 #surface gain xhinge hvec SgnDup
-Elevator -1.00 0.0 0 1 0 1.00
+elevator -1.00 0.0 0 1 0 1.00
 
 
 SECTION
@@ -52,7 +52,7 @@ NACA
 
 CONTROL
 #surface gain xhinge hvec SgnDup
-Elevator -1.00 0.0 0 1 0 1.00
+elevator -1.00 0.0 0 1 0 1.00
 
 
 SECTION
@@ -63,7 +63,7 @@ NACA
 
 CONTROL
 #surface gain xhinge hvec SgnDup
-Elevator -1.00 0.0 0 1 0 1.00
+elevator -1.00 0.0 0 1 0 1.00
 
 SECTION
 #Xle  Yle  Zle  |  Chord   Ainc   Nspan   Sspace

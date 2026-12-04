@@ -19,7 +19,7 @@ class NeuralFoilStallMargin(om.JaxExplicitComponent):
         Initialize NeuralFoil settings for optimization
         """
 
-        self.options.declare("airfoil_coordinates", types=np.array, desc="Airfoil coordinates from .dat")
+        self.options.declare("airfoil_coordinates", types=np.ndarray, desc="Airfoil coordinates from .dat")
         self.options.declare("n_sections", types=int, desc="Number of wing sections")
         self.options.declare("n_alpha", types=int, default=100)
         self.options.declare("alpha_min", types=float, default=0.0)
