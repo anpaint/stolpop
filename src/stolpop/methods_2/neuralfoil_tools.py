@@ -12,15 +12,9 @@ import neuralfoil as nf
 import aerosandbox as asb
 
 
-# Kulfan (CST) fits of deflected airfoils are cached, because the same
-# (airfoil, deflection, hinge) is requested many times per optimizer iteration.
-_KULFAN_CACHE = {}
-_KULFAN_CACHE_MAX = 64
-
-
-def kulfan_with_control(airfoil: asb.Airfoil, deflection: float, hinge_x: float) -> dict:
+def airfoil_with_control(airfoil: asb.Airfoil, deflection: float, hinge_x: float) -> asb.Airfoil:
     """
-    Kulfan parameters of an airfoil with a trailing-edge control surface.
+    Airfoil with a deflected trailing-edge control surface.
 
     Args:
         airfoil:    AeroSandbox airfoil (undeflected)
@@ -29,36 +23,30 @@ def kulfan_with_control(airfoil: asb.Airfoil, deflection: float, hinge_x: float)
         hinge_x:    hinge location as a fraction of chord [-]
 
     Returns:
-        Kulfan parameter dictionary that NeuralFoil accepts
+        The deflected AeroSandbox airfoil
+
+    Always goes through add_control_surface (even at 0 deg): it repanels the
+    airfoil, so skipping it at 0 deg would make a small jump between 0 deg and
+    a tiny deflection.
     """
-    key = (airfoil.name, float(deflection), float(hinge_x))
-    if key in _KULFAN_CACHE:
-        return _KULFAN_CACHE[key]
-
-    # Always go through add_control_surface (even at 0 deg): it repanels the
-    # airfoil, so skipping it at 0 deg would make a small jump between
-    # 0 deg and a tiny deflection.
-    # NOTE: to_kulfan_airfoil() normalizes the deflected airfoil, so NeuralFoil's
-    # chord line runs from the LE to the deflected TE (rotated from the
-    # undeflected chord). This does not change cl_max, which is all the
-    # stall margin needs, and the drag polar is read at a cl, not an alpha.
-    deflected = airfoil.add_control_surface(deflection=float(deflection), hinge_point_x=float(hinge_x))
-    kulfan = deflected.to_kulfan_airfoil().kulfan_parameters
-
-    # Keep the cache from growing forever during a long optimization
-    if len(_KULFAN_CACHE) >= _KULFAN_CACHE_MAX:
-        _KULFAN_CACHE.clear()
-    _KULFAN_CACHE[key] = kulfan
-
-    return kulfan
+    return airfoil.add_control_surface(deflection=float(deflection), hinge_point_x=float(hinge_x))
 
 
-def run_neuralfoil(kulfan: dict, alpha, Re, nf_options: dict) -> dict:
+def run_neuralfoil(airfoil: asb.Airfoil, alpha, Re, nf_options: dict) -> dict:
     """
-    Thin wrapper around NeuralFoil so every component calls it the same way.
+    NeuralFoil analysis of an AeroSandbox airfoil, so every component calls it the same way.
+
+    nf.get_aero_from_airfoil takes care of a deflected airfoil: the deflected
+    trailing edge rotates the chord line, and NeuralFoil adds that rotation back
+    so alpha stays measured from the ORIGINAL (undeflected) chord, the same
+    reference AVL uses. Re is rescaled to the original chord the same way.
+
+    (The airfoil method Airfoil.get_aero_from_neuralfoil() is not used on
+    purpose: it blends in a 360-degree post-stall model by default, which would
+    change the lift curve near cl_max.)
 
     Args:
-        kulfan:     Kulfan parameters of the airfoil
+        airfoil:    AeroSandbox airfoil (deflected or not)
         alpha:      angle(s) of attack [deg]
         Re:         Reynolds number(s), broadcast against alpha
         nf_options: {"model_size": str, "n_crit": float}
@@ -66,8 +54,8 @@ def run_neuralfoil(kulfan: dict, alpha, Re, nf_options: dict) -> dict:
     Returns:
         NeuralFoil output dictionary ("CL", "CD", "CM", ...)
     """
-    return nf.get_aero_from_kulfan_parameters(
-        kulfan_parameters=kulfan,
+    return nf.get_aero_from_airfoil(
+        airfoil=airfoil,
         alpha=alpha,
         Re=Re,
         model_size=nf_options["model_size"],

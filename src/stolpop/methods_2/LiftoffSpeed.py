@@ -33,6 +33,14 @@ class LiftoffSpeed(om.ExplicitComponent):
 
     def compute(self, inputs, outputs):
         rho = self.options["rho"]
+
+        # A stall speed only exists for positive lift
+        # (.real: inputs are complex while OpenMDAO complex-steps the partials)
+        CL = np.real(inputs["CL"][0])
+        if not CL > 0.0:
+            raise om.AnalysisError(f"Low speed CL = {CL:.4f} <= 0: no stall speed "
+                                   "(alpha_low or delta_flap too low)")
+
         V_stall = np.sqrt(2.0 * inputs["weight"] / (rho * inputs["Sref"] * inputs["CL"]))
 
         outputs["V_stall"] = V_stall

@@ -22,6 +22,8 @@ data, so this component uses OpenMDAO finite differences. The trim
 tolerance is set very tight so solver noise is far below the FD step.
 """
 
+import os
+
 import numpy as np
 import openmdao.api as om
 from optvl import OVLSolver
@@ -84,17 +86,30 @@ class SolveOVL(om.ExplicitComponent):
 
         # Numerical settings
         self.options.declare("trim_tol", types=float, default=1e-12, desc="AVL trim Newton tolerance")
+        self.options.declare("trim_check_tol", types=float, default=1e-6,
+                             desc="Largest allowed Cm / CL / alpha residual after the trim")
+        self.options.declare("max_elevator", types=float, default=60.0,
+                             desc="Elevator angle [deg] beyond which the trim is treated as failed")
         # Each AVL solve is the expensive part (~0.5 s for the baseline mesh), so
         # forward differences are used: half the cost of central, and with the
         # tight trim tolerance they match central differences to ~1e-5.
         self.options.declare("fd_step", types=float, default=1e-6, desc="Finite-difference step")
         self.options.declare("fd_form", values=["forward", "central"], default="forward")
 
+        # Optional Tecplot output (e.g. for a ParaView movie of the optimization).
+        # When set, every evaluation that is NOT a finite-difference perturbation
+        # writes <tecplot_dir>/<condition>_0000.dat, _0001.dat, ... (surfaces + Cp).
+        self.options.declare("tecplot_dir", types=(str, type(None)), default=None,
+                             desc="Folder for numbered Tecplot files, None = off")
+
     def setup(self):
         ovl = self.options["ovl"]
         wing = self.options["wing_name"]
         tail = self.options["tail_name"]
         condition = self.options["condition"]
+
+        # Counter used to number the Tecplot files
+        self._tecplot_count = 0
 
         # Run once so the strip arrays exist and their sizes are known
         ovl.execute_run()
@@ -209,10 +224,12 @@ class SolveOVL(om.ExplicitComponent):
             mach = V / np.sqrt(opt["gamma"] * opt["R"] * opt["T"])
             CL_required = weight / (0.5 * opt["rho"] * V**2 * Sref)
 
+            self._target = ("CL", CL_required)                  # checked after the run
             ovl.set_parameter("Mach", mach)
             ovl.set_constraint("alpha", "CL", CL_required)       # alpha -> level flight
             ovl.set_control_deflection(opt["flap_name"], 0.0)    # flap retracted
         else:
+            self._target = ("alpha", float(inputs["alpha"][0]))  # checked after the run
             ovl.set_parameter("Mach", opt["mach_lowspeed"])
             ovl.set_constraint("alpha", "alpha", float(inputs["alpha"][0]))           # alpha fixed
             ovl.set_control_deflection(opt["flap_name"], float(inputs["delta_flap"][0]))
@@ -233,12 +250,18 @@ class SolveOVL(om.ExplicitComponent):
         # --- Totals --- #
         totals = ovl.get_total_forces()
         alpha = ovl.get_parameter("alpha")  # [deg]
+        elevator = ovl.get_control_deflection(self.options["elevator_name"])
+
+        # AVL only prints "Trim convergence failed" and returns whatever it has,
+        # so check the trim here and stop with a clear error instead of passing
+        # garbage (and later NaNs) to the rest of the model and the optimizer.
+        self._check_trim(inputs, totals, alpha, elevator)
 
         outputs["CL"] = totals["CL"]
         outputs["CDi"] = totals["CDi"]
         outputs["e"] = totals["e"]
         outputs["alpha_trim"] = alpha
-        outputs["elevator"] = ovl.get_control_deflection(self.options["elevator_name"])
+        outputs["elevator"] = elevator
         outputs["static_margin"] = ovl.get_stab_derivs()["static margin"]
 
         # --- Strips --- #
@@ -252,5 +275,42 @@ class SolveOVL(om.ExplicitComponent):
             outputs[f"{surf}_chord"] = s["chord"]
             outputs[f"{surf}_area"] = s["area"]
 
-        if not np.isfinite(outputs["CL"]):
-            raise om.AnalysisError(f"OptVL {self.options['condition']} trim failed")
+
+        # Tecplot snapshot of this design (skipped during finite differences,
+        # so there is one file per point the optimizer actually evaluates)
+        if self.options["tecplot_dir"] is not None and not self.under_approx:
+            self._write_tecplot()
+
+    def _check_trim(self, inputs, totals, alpha, elevator):
+        """Raise an AnalysisError if the AVL trim did not converge to a usable solution."""
+        tol = self.options["trim_check_tol"]
+        target_name, target_value = self._target
+        achieved = totals["CL"] if target_name == "CL" else alpha
+
+        problems = []
+        if not np.all(np.isfinite([totals["CL"], totals["Cm"], alpha, elevator])):
+            problems.append("non-finite result")
+        if abs(totals["Cm"]) > tol:
+            problems.append(f"Cm = {totals['Cm']:.3e} (should be 0)")
+        if abs(achieved - target_value) > tol:
+            problems.append(f"{target_name} = {achieved:.6f} (should be {target_value:.6f})")
+        if abs(elevator) > self.options["max_elevator"]:
+            problems.append(f"elevator = {elevator:.1f} deg (unphysical)")
+
+        if problems:
+            raise om.AnalysisError(
+                f"OptVL {self.options['condition']} trim failed: " + ", ".join(problems)
+                + f" | alpha = {alpha:.2f} deg, Sref = {inputs['Sref'][0]:.3f} m^2,"
+                + f" span = {inputs['span'][0]:.3f} m, x_cg = {inputs['x_cg'][0]:.3f} m"
+            )
+
+    def _write_tecplot(self):
+        """Write <tecplot_dir>/<condition>_NNNN.dat for the current solution."""
+        tecplot_dir = self.options["tecplot_dir"]
+        os.makedirs(tecplot_dir, exist_ok=True)
+
+        # OptVL adds the ".dat" extension. No solution_time: OptVL notes it breaks
+        # ParaView, which instead groups the numbered files into a time series.
+        name = os.path.join(tecplot_dir, f"{self.options['condition']}_{self._tecplot_count:04d}")
+        self.options["ovl"].write_tecplot(name)
+        self._tecplot_count += 1

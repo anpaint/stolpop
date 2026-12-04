@@ -27,7 +27,8 @@ solver_options = SimpleNamespace(
 
 problem = stolProblem(stol_options, solver_options)
 
+# tecplot_dir: one cruise and one low speed Tecplot file per optimizer evaluation (ParaView movie)
 # if len(sys.argv) > 1 and sys.argv[1] == "optimize":
-problem.optimize(optimizer="SLSQP", tolerance=1e-4)
+problem.optimize(optimizer="SLSQP", tolerance=1e-4, tecplot_dir="tecplot_iterations")
 # else:
 #     problem.analyze()

@@ -11,3 +11,4 @@ venv/
 # OpenMDAO run outputs and optimization results
 *_out/
 results_2/
+tecplot_*/

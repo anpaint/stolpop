@@ -27,7 +27,7 @@ import numpy as np
 import openmdao.api as om
 import aerosandbox as asb
 
-from .neuralfoil_tools import kulfan_with_control, run_neuralfoil, smooth_max
+from .neuralfoil_tools import airfoil_with_control, run_neuralfoil, smooth_max
 
 
 class StallMargin(om.ExplicitComponent):
@@ -101,16 +101,16 @@ class StallMargin(om.ExplicitComponent):
         cl_min = np.zeros(len(Re))
 
         # One batched NeuralFoil call per airfoil shape (clean / deflected)
-        groups = [(~deflected, kulfan_with_control(airfoil, 0.0, hinge_x)),
-                  (deflected, kulfan_with_control(airfoil, deflection, hinge_x))]
-        for mask, kulfan in groups:
+        groups = [(~deflected, airfoil_with_control(airfoil, 0.0, hinge_x)),
+                  (deflected, airfoil_with_control(airfoil, deflection, hinge_x))]
+        for mask, section_airfoil in groups:
             if not mask.any():
                 continue
             n_strip = int(mask.sum())
 
             # Every strip at every alpha of the grid: (n_strip * n_alpha) cases
             aero = run_neuralfoil(
-                kulfan,
+                section_airfoil,
                 alpha=np.tile(alpha_grid, n_strip),
                 Re=np.repeat(Re[mask], n_alpha),
                 nf_options=self.options["nf_options"],

@@ -8,13 +8,14 @@ SurfaceProfileDrag
       1. NeuralFoil polar (cl, cd) over a fixed alpha grid at the strip's Re
       2. keep the attached-flow branch, from the negative stall (min cl)
          to the positive stall (max cl), where cl increases with alpha
-      3. cubic spline cd(cl) through that branch, evaluated at the OptVL cl
+      3. PCHIP interpolant cd(cl) through that branch, evaluated at the OptVL cl
 
         CDp_surface = 2 * sum( cd_i * area_i ) / Sref
 
     The factor 2 accounts for the mirrored (YDUPLICATE) half of the surface.
-    The cubic spline is twice continuously differentiable in cl, so
-    dcd/dcl comes analytically from the spline. If a strip's cl is past
+    PCHIP does not overshoot between polar points (so cd stays positive) and
+    is continuously differentiable in cl, so dcd/dcl comes analytically from
+    the interpolant. If a strip's cl is past
     stall (the stall constraint is violated during the optimization), it is
     clamped to the end of the branch.
 
@@ -29,9 +30,9 @@ DragBuildup
 import numpy as np
 import openmdao.api as om
 import aerosandbox as asb
-from scipy.interpolate import CubicSpline
+from scipy.interpolate import PchipInterpolator
 
-from .neuralfoil_tools import kulfan_with_control, run_neuralfoil
+from .neuralfoil_tools import airfoil_with_control, run_neuralfoil
 
 
 def polar_cd_at_cl(cl_polar, cd_polar, cl_target):
@@ -52,14 +53,30 @@ def polar_cd_at_cl(cl_polar, cd_polar, cl_target):
     cl_branch = cl_polar[i_min:i_max + 1]
     cd_branch = cd_polar[i_min:i_max + 1]
 
-    # A spline needs strictly increasing cl: drop any point that does not
-    # rise above all the points before it (small NeuralFoil wiggles)
-    running_max = np.maximum.accumulate(cl_branch)
-    keep = np.concatenate([[True], cl_branch[1:] > running_max[:-1]])
+    # The interpolant needs strictly increasing cl. Keep a point only if it
+    # rises at least min_dcl above the last kept point. This drops small
+    # NeuralFoil wiggles AND the points bunched up at the top of the lift
+    # curve near stall, where cl hardly changes but cd still climbs (they
+    # would give an almost vertical cd(cl) segment and a huge dcd/dcl).
+    min_dcl = 1e-3
+    keep = []
+    for k in range(len(cl_branch)):
+        if not keep or cl_branch[k] > cl_branch[keep[-1]] + min_dcl:
+            keep.append(k)
     cl_branch = cl_branch[keep]
     cd_branch = cd_branch[keep]
 
-    spline = CubicSpline(cl_branch, cd_branch)
+    # The interpolant needs at least 2 points. The branch is empty or too short
+    # when the polar is unphysical (max cl before min cl, NaN, absurd deflection)
+    if len(cl_branch) < 2 or not np.all(np.isfinite(cd_branch)) or not np.isfinite(cl_target):
+        raise om.AnalysisError(f"No usable attached-flow branch in the NeuralFoil polar "
+                               f"(cl target = {cl_target}); the section/deflection is unphysical")
+
+    # PCHIP (piecewise cubic Hermite) instead of a plain cubic spline: it never
+    # overshoots, so cd always stays between its two neighbouring polar points
+    # (a cubic spline through closely spaced points near stall swung to cd < -1).
+    # It has a continuous first derivative, which is all SLSQP needs.
+    interp = PchipInterpolator(cl_branch, cd_branch)
 
     # Past stall: clamp to the end of the branch (zero slope there)
     if cl_target >= cl_branch[-1]:
@@ -67,7 +84,7 @@ def polar_cd_at_cl(cl_polar, cd_polar, cl_target):
     if cl_target <= cl_branch[0]:
         return cd_branch[0], 0.0
 
-    return float(spline(cl_target)), float(spline(cl_target, 1))
+    return float(interp(cl_target)), float(interp(cl_target, 1))
 
 
 class SurfaceProfileDrag(om.ExplicitComponent):
@@ -124,16 +141,16 @@ class SurfaceProfileDrag(om.ExplicitComponent):
         dcd_dcl = np.zeros(len(Re))
 
         # One batched NeuralFoil call per airfoil shape (clean / deflected)
-        groups = [(~deflected, kulfan_with_control(airfoil, 0.0, hinge_x)),
-                  (deflected, kulfan_with_control(airfoil, deflection, hinge_x))]
-        for mask, kulfan in groups:
+        groups = [(~deflected, airfoil_with_control(airfoil, 0.0, hinge_x)),
+                  (deflected, airfoil_with_control(airfoil, deflection, hinge_x))]
+        for mask, section_airfoil in groups:
             if not mask.any():
                 continue
             n_strip = int(mask.sum())
 
             # Every strip at every alpha of the grid: (n_strip * n_alpha) cases
             aero = run_neuralfoil(
-                kulfan,
+                section_airfoil,
                 alpha=np.tile(alpha_grid, n_strip),
                 Re=np.repeat(Re[mask], n_alpha),
                 nf_options=self.options["nf_options"],
@@ -171,7 +188,7 @@ class SurfaceProfileDrag(om.ExplicitComponent):
 
         Re = self._reynolds(inputs)
 
-        # dcd/dcl comes from the spline itself
+        # dcd/dcl comes from the PCHIP interpolant itself
         cd, dcd_dcl = self._section_cd(cl, Re, deflection, hinge_x)
 
         # The polar's dependence on Re, deflection and hinge: finite differences

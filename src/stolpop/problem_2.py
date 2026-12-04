@@ -58,6 +58,7 @@ class stolProblem():
         """
         model = om.Group()
 
+
         # ------------------------------------------------------------------ #
         # Fixed parameters
         # ------------------------------------------------------------------ #
@@ -88,6 +89,7 @@ class stolProblem():
         self.baseline_ovl = baseline_ovl  # kept for the baseline-vs-final plots
         wing = geom["Wing"]
         tail = geom["Tail"]
+
 
         # ------------------------------------------------------------------ #
         # Subsystems
@@ -132,7 +134,7 @@ class stolProblem():
         # Mass
         model.add_subsystem(
             "mass_prop",
-            MassProperties(density=100.0, tail_density=20.0,
+            MassProperties(density=300.0, tail_density=100.0,
                            airplane_mass=airplane_mass, airplane_x_cg=airplane_x_cg),
             promotes_inputs=[("xles", "wing_xles"),
                              ("yles", "wing_yles"),
@@ -190,6 +192,7 @@ class stolProblem():
                             promotes_inputs=[("input_vec", "aincs")],
                             promotes_outputs=["diff_vec"])
 
+
         # ------------------------------------------------------------------ #
         # Starting values (from the .avl file)
         # ------------------------------------------------------------------ #
@@ -222,6 +225,7 @@ class stolProblem():
         model.set_input_defaults("flaphinge_x", val=0.75)
         model.set_input_defaults("elevatorhinge_x", val=0.60)
 
+
         # ------------------------------------------------------------------ #
         # Design variables
         # ------------------------------------------------------------------ #
@@ -231,15 +235,15 @@ class stolProblem():
         model.add_design_var("alpha_low", lower=-30.0, upper=30.0, units="deg")
 
         # Main wing (dihedral not a design variable)
-        model.add_design_var("c_4_sweep", lower=0.0, upper=90.0, units="deg")
+        model.add_design_var("c_4_sweep", lower=-60.0, upper=60.0, units="deg")
         model.add_design_var("taper_ratio", lower=0.1, upper=1.0)
-        model.add_design_var("root_chord", lower=0.5, upper=4.0, units="m")
-        model.add_design_var("b", lower=2.0, upper=30.0, units="m")
+        model.add_design_var("root_chord", lower=0.1, upper=100.0, units="m")
+        model.add_design_var("b", lower=1.0, upper=100.0, units="m")
         model.add_design_var("aincs", lower=-10.0, upper=10.0, units="deg")
 
         # Flap and elevator
-        model.add_design_var("delta_flap", lower=-40.0, upper=40.0, units="deg")
-        model.add_design_var("flaphinge_x", lower=0.50, upper=0.95)
+        model.add_design_var("delta_flap", lower=-60.0, upper=60.0, units="deg")
+        model.add_design_var("flaphinge_x", lower=0.40, upper=0.95)
         model.add_design_var("elevatorhinge_x", lower=0.1, upper=0.95)
 
         # Tail
@@ -248,12 +252,13 @@ class stolProblem():
         model.add_design_var("tail_root_chord", lower=0.1, upper=2.0, units="m")
         model.add_design_var("tail_b", lower=1.0, upper=10.0, units="m")
 
+
         # ------------------------------------------------------------------ #
         # Constraints
         # ------------------------------------------------------------------ #
 
         # Mission
-        model.add_constraint("range", lower=740e3, ref=740e3)
+        model.add_constraint("range", lower=500e3, ref=740e3)
 
         # Stall at the low speed condition (method of critical sections)
         model.add_constraint("lowspeed.stall_wing.margin_max", upper=0.0)
@@ -268,12 +273,14 @@ class stolProblem():
         # Twist can only decrease outboard
         model.add_constraint("diff_vec", upper=0.0, linear=True)
 
+
         # ------------------------------------------------------------------ #
         # Objective
         # ------------------------------------------------------------------ #
         model.add_objective("total_distance", ref=100.0)
 
         self.model = model
+
 
     # ---------------------------------------------------------------------- #
     def setup(self):
@@ -283,12 +290,14 @@ class stolProblem():
         self.prob = prob
         return prob
 
+
     def analyze(self):
         """Run the model once and print a summary."""
         prob = self.setup()
         prob.run_model()
         self.print_summary()
         return prob
+
 
     def optimize(self,
                  optimizer: str,   # Optimization algorithm to use
@@ -298,9 +307,15 @@ class stolProblem():
                  verbose: bool = True,
                  recorder_file: str = "opt_history.sql",
                  out_dir: str = "results_2",
+                 tecplot_dir: str | None = None,
                  ):
         """
         Runs the optimization driver, then saves the final design and plots to out_dir
+
+        tecplot_dir: if given, both OptVL cases write a numbered Tecplot file
+                     (cruise_0000.dat, ..., lowspeed_0000.dat, ...) for every design
+                     the optimizer evaluates, for making a ParaView movie of the
+                     optimization
         """
         prob = om.Problem(self.model)
 
@@ -322,11 +337,19 @@ class stolProblem():
         prob.setup(mode="fwd")
         self.prob = prob
 
+        # Turn on the Tecplot snapshots of both conditions (options are read at run time).
+        # Files are prefixed with the condition name, so they can share one folder.
+        if tecplot_dir is not None:
+            prob.model.cruise.ovl.options["tecplot_dir"] = str(tecplot_dir)
+            prob.model.lowspeed.ovl.options["tecplot_dir"] = str(tecplot_dir)
+            print(f"Writing cruise and low speed Tecplot files to {Path(tecplot_dir).resolve()}")
+
         prob.run_driver()
 
         # Re-run at the final design variables. The last model evaluation of the
         # driver may have been a finite-difference perturbation, which would leave
         # the OptVL objects holding a slightly perturbed geometry.
+        # (With tecplot_dir set, this also writes the final design as the last file.)
         prob.run_model()
 
         self.print_summary()
@@ -334,6 +357,7 @@ class stolProblem():
         print(f"Optimization history recorded in {Path(prob.get_outputs_dir()) / recorder_file}")
 
         return prob
+
 
     def load_design(self, recorder_file: str = "opt_history.sql"):
         """
@@ -346,11 +370,15 @@ class stolProblem():
         last_case = reader.get_case(driver_cases[-1])
 
         prob = self.setup()
+        # final_setup BEFORE set_val: otherwise final_setup puts some inputs
+        # (e.g. the aincs vector) back to their default values
+        prob.final_setup()
         for name, value in last_case.get_design_vars(scaled=False).items():
             prob.set_val(name, value)
         prob.run_model()
 
         return prob
+
 
     def save_results(self, out_dir: str = "results_2"):
         """
@@ -407,6 +435,7 @@ class stolProblem():
         plot_sectional_cl(surfaces, filename=out / "sectional_cl.png")
 
         print(f"Saved design.json, final_cruise.avl and the plots to {out.resolve()}")
+
 
     def print_summary(self):
         """Print the main results of the current point."""
