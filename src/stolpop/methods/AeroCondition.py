@@ -12,7 +12,9 @@ Inputs : wing_xles, wing_yles, wing_zles, wing_chords, wing_aincs,
          tail_xles, tail_yles, tail_zles, tail_chords,
          Sref, span, x_cg, weight, flaphinge_x, elevatorhinge_x,
          V (cruise only), alpha and delta_flap (lowspeed only)
-Outputs: CL, CDi, e, alpha_trim, elevator, static_margin, CD0, CD,
+         elevator (only with elevator_mode="input")
+Outputs: CL, CDi, e, alpha_trim, Cm, static_margin, CD0, CD,
+         elevator (only with elevator_mode="trim"),
          V (lowspeed only, from LiftoffSpeed),
          and the strip data / stall margins under the subsystem names
          (e.g. "stall_wing.margin_max").
@@ -39,6 +41,8 @@ class AeroCondition(om.Group):
     def initialize(self):
         self.options.declare("ovl", types=OVLSolver, recordable=False, desc="OptVL solver for this condition")
         self.options.declare("condition", values=["cruise", "lowspeed"])
+        self.options.declare("elevator_mode", values=["trim", "input"], default="trim",
+                             desc="trim: AVL trims Cm = 0 with the elevator; input: elevator is a group input")
 
         self.options.declare("airfoil_wing", types=asb.Airfoil, recordable=False)
         self.options.declare("airfoil_tail", types=asb.Airfoil, recordable=False)
@@ -71,14 +75,27 @@ class AeroCondition(om.Group):
         else:
             condition_inputs = ["V", "weight"]
 
+        # The elevator deflection is either an OptVL output (trim) or an input of
+        # the group (design variable). Either way it is called "elevator" in the
+        # group, and the tail NeuralFoil components below use it as "deflection".
+        elevator_is_input = opt["elevator_mode"] == "input"
+        ovl_outputs = ["CL", "CDi", "e", "alpha_trim", "Cm", "static_margin"]
+        if elevator_is_input:
+            condition_inputs = condition_inputs + ["elevator"]
+        else:
+            ovl_outputs = ovl_outputs + ["elevator"]
+
         self.add_subsystem(
             "ovl",
-            SolveOVL(ovl=ovl, condition=opt["condition"], rho=opt["rho"], T=opt["T"],
+            SolveOVL(ovl=ovl, condition=opt["condition"], elevator_mode=opt["elevator_mode"],
+                     rho=opt["rho"], T=opt["T"],
                      wing_name=opt["wing_name"], tail_name=opt["tail_name"],
                      flap_name=opt["flap_name"], elevator_name=opt["elevator_name"]),
             promotes_inputs=GEOMETRY_INPUTS + condition_inputs,
-            promotes_outputs=["CL", "CDi", "e", "alpha_trim", "elevator", "static_margin"],
+            promotes_outputs=ovl_outputs,
         )
+        # Tail components: "deflection" <- the elevator (promoted input, or connected output)
+        tail_deflection = [("deflection", "elevator")] if elevator_is_input else []
 
         # Which strips carry the flap / the elevator (fixed by strip index)
         flap_strips = control_strip_mask(ovl, opt["wing_name"], opt["flap_name"])
@@ -108,9 +125,10 @@ class AeroCondition(om.Group):
                 "stall_tail",
                 StallMargin(airfoil=opt["airfoil_tail"], deflected=elevator_strips,
                             nf_options=opt["nf_options"], **atmosphere),
-                promotes_inputs=["V", ("hinge_x", "elevatorhinge_x")],
+                promotes_inputs=["V", ("hinge_x", "elevatorhinge_x")] + tail_deflection,
             )
-            self.connect("elevator", "stall_tail.deflection")
+            if not elevator_is_input:
+                self.connect("elevator", "stall_tail.deflection")
             self.connect("ovl.tail_cl", "stall_tail.cl")
             self.connect("ovl.tail_chord", "stall_tail.chord")
 
@@ -130,9 +148,10 @@ class AeroCondition(om.Group):
             "drag_tail",
             SurfaceProfileDrag(airfoil=opt["airfoil_tail"], deflected=elevator_strips,
                                nf_options=opt["nf_options"], **atmosphere),
-            promotes_inputs=["V", "Sref", ("hinge_x", "elevatorhinge_x")],
+            promotes_inputs=["V", "Sref", ("hinge_x", "elevatorhinge_x")] + tail_deflection,
         )
-        self.connect("elevator", "drag_tail.deflection")
+        if not elevator_is_input:
+            self.connect("elevator", "drag_tail.deflection")
         for surf in ("wing", "tail"):
             self.connect(f"ovl.{surf}_cl", f"drag_{surf}.cl")
             self.connect(f"ovl.{surf}_chord", f"drag_{surf}.chord")

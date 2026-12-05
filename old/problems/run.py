@@ -1,4 +1,4 @@
-from src.stolpop import problem
+from stolpop.old.problems import problem
 from types import SimpleNamespace
 
 

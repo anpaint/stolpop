@@ -4,12 +4,22 @@ SolveOVL: runs one trimmed OptVL (AVL) analysis for one flight condition.
 Two flight conditions are supported (option "condition"):
 
     "cruise"   : alpha is solved so that CL = W / (q * Sref)    (level flight)
-                 elevator is solved so that Cm = 0             (trim)
                  flap is retracted (0 deg)
 
     "lowspeed" : alpha is a design variable (input "alpha")
-                 elevator is solved so that Cm = 0             (trim)
                  flap is deployed to the input "delta_flap"
+
+The elevator is handled in one of two ways (option "elevator_mode"):
+
+    "trim"  : AVL solves the elevator deflection so that Cm = 0 (output "elevator").
+              If no deflection can trim the airplane AVL fails, and the
+              optimizer gets no information on how far from trimmable it is.
+
+    "input" : the elevator deflection is an input (a design variable) and AVL
+              does not trim in pitch. The pitching moment about the CG is the
+              output "Cm", and the optimizer constrains Cm = 0. The optimizer
+              then sees how far each design is from trim (and the elevator
+              limits are simply the bounds of the design variable).
 
 Besides the total coefficients, the component outputs strip (spanwise) data
 for one half of the wing and tail. The strip data is what the NeuralFoil
@@ -67,6 +77,8 @@ class SolveOVL(om.ExplicitComponent):
         # Solver instance (each condition needs its own OVLSolver)
         self.options.declare("ovl", types=OVLSolver, recordable=False)
         self.options.declare("condition", values=["cruise", "lowspeed"])
+        self.options.declare("elevator_mode", values=["trim", "input"], default="trim",
+                             desc="trim: AVL solves the elevator for Cm = 0; input: elevator is an input")
 
         # Names exactly as written in the .avl file
         self.options.declare("wing_name", types=str, default="Wing")
@@ -139,13 +151,17 @@ class SolveOVL(om.ExplicitComponent):
         else:
             self.add_input("alpha", val=5.0, units="deg", desc="Low speed angle of attack")
             self.add_input("delta_flap", val=0.0, units="deg", desc="Flap deflection")
+        if self.options["elevator_mode"] == "input":
+            self.add_input("elevator", val=0.0, units="deg", desc="Elevator deflection")
 
         # --- Outputs: totals --- #
         self.add_output("CL", desc="Trimmed lift coefficient")
         self.add_output("CDi", desc="Induced drag coefficient")
         self.add_output("e", desc="Span efficiency")
         self.add_output("alpha_trim", units="deg", desc="Angle of attack of the solution")
-        self.add_output("elevator", units="deg", desc="Trimming elevator deflection")
+        if self.options["elevator_mode"] == "trim":
+            self.add_output("elevator", units="deg", desc="Trimming elevator deflection")
+        self.add_output("Cm", desc="Pitching moment coefficient about the CG (0 when trimmed)")
         self.add_output("static_margin", desc="Static margin (x_np - x_cg)/Cref")
 
         # --- Outputs: strip data (one half of each surface) --- #
@@ -234,8 +250,12 @@ class SolveOVL(om.ExplicitComponent):
             ovl.set_constraint("alpha", "alpha", float(inputs["alpha"][0]))           # alpha fixed
             ovl.set_control_deflection(opt["flap_name"], float(inputs["delta_flap"][0]))
 
-        # Elevator always trims the pitching moment about the CG
-        ovl.set_constraint(opt["elevator_name"], "Cm", 0.0)
+        if opt["elevator_mode"] == "trim":
+            # Elevator trims the pitching moment about the CG
+            ovl.set_constraint(opt["elevator_name"], "Cm", 0.0)
+        else:
+            # Elevator held at the input deflection (no pitch trim)
+            ovl.set_constraint(opt["elevator_name"], opt["elevator_name"], float(inputs["elevator"][0]))
 
     # ------------------------------------------------------------------ #
     def compute(self, inputs, outputs):
@@ -261,7 +281,9 @@ class SolveOVL(om.ExplicitComponent):
         outputs["CDi"] = totals["CDi"]
         outputs["e"] = totals["e"]
         outputs["alpha_trim"] = alpha
-        outputs["elevator"] = elevator
+        outputs["Cm"] = totals["Cm"]
+        if self.options["elevator_mode"] == "trim":
+            outputs["elevator"] = elevator
         outputs["static_margin"] = ovl.get_stab_derivs()["static margin"]
 
         # --- Strips --- #
@@ -282,19 +304,26 @@ class SolveOVL(om.ExplicitComponent):
             self._write_tecplot()
 
     def _check_trim(self, inputs, totals, alpha, elevator):
-        """Raise an AnalysisError if the AVL trim did not converge to a usable solution."""
+        """
+        Raise an AnalysisError if the AVL solution is not usable.
+
+        Always checked: finite results and the alpha / CL target. Only when AVL
+        trims the elevator: Cm = 0 and a physical elevator angle. (With the
+        elevator as an input, Cm is an output for the optimizer to constrain.)
+        """
         tol = self.options["trim_check_tol"]
+        trims_elevator = self.options["elevator_mode"] == "trim"
         target_name, target_value = self._target
         achieved = totals["CL"] if target_name == "CL" else alpha
 
         problems = []
         if not np.all(np.isfinite([totals["CL"], totals["Cm"], alpha, elevator])):
             problems.append("non-finite result")
-        if abs(totals["Cm"]) > tol:
+        if trims_elevator and abs(totals["Cm"]) > tol:
             problems.append(f"Cm = {totals['Cm']:.3e} (should be 0)")
         if abs(achieved - target_value) > tol:
             problems.append(f"{target_name} = {achieved:.6f} (should be {target_value:.6f})")
-        if abs(elevator) > self.options["max_elevator"]:
+        if trims_elevator and abs(elevator) > self.options["max_elevator"]:
             problems.append(f"elevator = {elevator:.1f} deg (unphysical)")
 
         if problems:

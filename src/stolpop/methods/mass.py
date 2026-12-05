@@ -2,8 +2,7 @@ import numpy as np
 import openmdao.api as om
 import jax.numpy as jnp
 
-# TODO: Need to add the Airfoil Properties as Inputs
-# Doing this last
+
 
 class MassProperties(om.JaxExplicitComponent):
     """
@@ -13,6 +12,8 @@ class MassProperties(om.JaxExplicitComponent):
     def initialize(self):
         self.options.declare("density", types =float, default = 1.0, desc = "volume density of material (kg/m**3)")
         self.options.declare("tail_density", default = 5.5, desc = "Tail Structure density[kg/m**3]") 
+        self.options.declare("airplane_mass", default = 400.0, desc = "Airplane mass without wing and tail (fuselage, engine, etc.) [kg]")
+        self.options.declare("airplane_x_cg", default = 0.0, desc = "x CG of airplane_mass, same axes as xles [m]")
         self.options.declare("wing_x_offset", types=float, default=0.0, desc="x TRANSLATE of wing surface in the .avl file [m]")
         self.options.declare("tail_x_offset", types=float, default=0.0, desc="x TRANSLATE of tail surface in the .avl file [m]")
 
@@ -44,6 +45,8 @@ class MassProperties(om.JaxExplicitComponent):
             self.options["tail_density"],
             self.options["wing_x_offset"],
             self.options["tail_x_offset"],
+            self.options["airplane_mass"],
+            self.options["airplane_x_cg"],
             )
 
     def _surface(self, xles, yles, chords, density):
@@ -85,9 +88,14 @@ class MassProperties(om.JaxExplicitComponent):
         wing_x = wing_x + self.options["wing_x_offset"]
         t_x = t_x + self.options["tail_x_offset"]
 
-        total = wing_mass + t_mass
+        # Fixed mass (fuselage, engine, etc.): an option, not an input, so it is
+        # read from self.options (it is listed in get_self_statics for JAX)
+        fus_mass = self.options["airplane_mass"]
+        fus_x = self.options["airplane_x_cg"]
 
-        x_cg = jnp.atleast_1d((wing_mass*wing_x + t_mass*t_x) / total) + x_cg_offset
+        total = wing_mass + t_mass + fus_mass
+
+        x_cg = jnp.atleast_1d((wing_mass*wing_x + t_mass*t_x + fus_mass*fus_x) / total) + x_cg_offset
         weight = jnp.atleast_1d(total*g)
         area = jnp.atleast_1d(wing_area)
         tail_area = jnp.atleast_1d(t_area)

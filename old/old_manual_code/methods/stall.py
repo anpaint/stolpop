@@ -2,7 +2,7 @@ import numpy as np
 import aerosandbox as asb
 import neuralfoil as nf
 from optvl import OVLSolver
-from methods.section_clmax import section_clmax
+from stolpop.old.old_manual_code.methods.section_clmax import section_clmax
 from utilities.printout_formats import (row, header)
 
 

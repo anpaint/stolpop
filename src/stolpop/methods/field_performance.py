@@ -33,7 +33,7 @@ class FieldPerformance(om.JaxExplicitComponent):
         self.add_input("e"     , desc="Span efficiency (fixed)")
         self.add_input("Sref"  , desc="planform area", units="m**2")
         self.add_input("span"  , units = "m", desc = "Wing Span" )
-        self.add_input("v_lowspeed", desc = "Speed at Lowspeed Takeoff")
+        self.add_input("v_lowspeed", units = "m/s", desc = "Speed at Lowspeed Takeoff")
         self.add_output("total_distance", desc="Combined Distance of Landing and Takeoff Rolls", units = "m")
       
     def get_self_statics(self): 
@@ -45,7 +45,7 @@ class FieldPerformance(om.JaxExplicitComponent):
             self.options["density"]
         )
 
-    def compute_primal(self, weight, CL, CD, e, Sref, alpha, span, v_lowspeed):
+    def compute_primal(self, weight, CL, CD, e, Sref, span, v_lowspeed):
         
         # Given Parameters
         T = self.options["thrust"]

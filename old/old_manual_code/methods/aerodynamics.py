@@ -3,8 +3,8 @@ import neuralfoil as nf
 import openmdao.api as om
 from optvl import OVLSolver
 
-from methods.dragbuildup import dragbuildup
-from methods.stall import stall
+from stolpop.old.old_manual_code.methods.dragbuildup import dragbuildup
+from stolpop.old.old_manual_code.methods.stall import stall
 
 
 

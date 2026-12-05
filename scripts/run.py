@@ -1,0 +1,104 @@
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+import aerosandbox as asb
+import numpy as np
+
+# Import stolpop
+ROOT = Path(__file__).resolve().parents[1]  # repo root (one level above scripts/)
+sys.path.insert(0, str(ROOT / "src"))
+from stolpop.problem import stolProblem
+
+
+# STOL airplane options
+stol_options = SimpleNamespace(
+    # Geometry file
+    geo_file=str(ROOT / "data" / "geometry" / "stol_2sec_fullflap.avl"),
+
+    # Airfoils
+    airfoil_wing=asb.Airfoil("naca4412"),
+    airfoil_tail=asb.Airfoil("naca0012"),
+
+    # Fuselage (Kitfox Series 7 STi specs)
+    l_fuselage=6.0,    # [m]
+    Amax_fuselage=(1.0922**2)*np.pi, # [m^2]
+    Swet_fuselage=np.pi*1.0922*(1.0922+np.sqrt(6.0**2 + 1.0922**2)), # assume like a cone [m^2]
+    wing_height=1.73,  # [m]
+
+    # Mass
+    airplane_mass=530.0, # [kg]
+    x_cg=0.0,            # [m]
+    Nz=5.7, # Ultimate load factor
+    m_fw=73.5, # Mass of fuel in wing [kg]
+    m_dg=600, # Flight design gross mass [kg]
+    m_en=117.5, # Engine mass [kg]
+        
+    # Horizontal stabilizer volume coefficient
+    c_HT=0.7,
+
+    # Engine
+    thrust=3558.0, # [N]
+    propeller_efficiency=0.75,
+    sfc=0.32,
+
+    # Ground
+    mu_roll=0.05,
+    mu_brake=0.4,
+
+    # Miscellaneous
+    fuel_fraction=0.104,
+    )
+
+
+# Problem definition options
+problem_options = SimpleNamespace(
+    # Flight conditions
+    rho_low=1.225,        # [kg/m**3]
+    mu_low=1.81206e-05,   # []
+    T_low=288.15,         # [K]
+    rho_cruise=1.13786,   # [kg/m**3]
+    mu_cruise=1.78723e-5, # []
+    T_cruise=283.197,     # [K]
+
+    # Modifiable constraints
+    min_range=500e3,      # [m]
+    min_cruise_static_margin=0.05,
+
+    # Design variable bounds
+    V_cruise=(30,200), # [m/s]
+    alpha_low=(-30, 30),
+    c_4_sweep=(-60,60),
+    taper_ratio=(0.1,1.0),
+    root_chord=(0.1, 2.0),
+    b=(0.1, 100.0),
+    aincs=(-10.0,10.0),
+    wing_x_root=(-6.0,6.0),
+    tail_x_root=(-6.0,6.0),
+    delta_flap=(-10.0,45.0),
+    flaphinge_x=(0.40,0.95),
+    elevatorhinge_x=(0.1,0.95),
+    elevator_cruise=(-25.0,25.0),
+    elevator_low=(-25.0,25.0),
+    tail_c_4_sweep=(-45.0,45.0),
+    tail_taper_ratio=(0.1,1.0),
+    tail_b=(0.1,10.0),
+)
+
+
+# Solver options
+solver_options = SimpleNamespace(
+    nf_options={"model_size": "large", "n_crit": 9.0},
+    )
+
+
+# Initialize problem
+problem = stolProblem(problem_options, stol_options, solver_options)
+
+# Optimize
+problem.optimize(optimizer="SLSQP", tolerance=1e-4, tecplot_dir=ROOT / "scripts" / "results" / "tecplot_iterations")
+
+# Save results
+problem.save_results(output_directory=ROOT / "scripts" / "results")
+
+# Print
+problem.print_summary()
