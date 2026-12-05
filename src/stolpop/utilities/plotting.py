@@ -10,18 +10,83 @@ import matplotlib
 matplotlib.use("Agg")  # write files only, no window needed
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
+from matplotlib.patches import Polygon
+import numpy as np
 
 
-def plot_planforms(ovls, labels, colors, filename, show_mesh=False):
+
+def read_avl(path):
+    with open(path) as f:
+        lines = [s for s in (l.split("!")[0].strip() for l in f) if s and s[0] != "#"]
+    surfaces = []
+    for i, line in enumerate(lines):
+        key = line.upper()[:4]
+        if key == "SURF":
+            s = {"sec": [], "scale": np.ones(3), "shift": np.zeros(3), "mirror": None}
+            surfaces.append(s)
+        elif key == "SCAL":
+            s["scale"] = np.array(lines[i + 1].split()[:3], float)
+        elif key == "TRAN":
+            s["shift"] = np.array(lines[i + 1].split()[:3], float)
+        elif key == "YDUP":
+            s["mirror"] = float(lines[i + 1].split()[0])
+        elif key == "SECT":
+            v = np.array(lines[i + 1].split()[:4], float)  # Xle Yle Zle Chord
+            s["sec"].append({"le": v[:3], "c": v[3], "ctrl": {}})
+        elif key == "CONT":
+            t = lines[i + 1].split()  # name gain Xhinge ...
+            s["sec"][-1]["ctrl"][t[0]] = float(t[2])
+    return surfaces
+
+# def plot_planforms(ovls, labels, colors, filename, show_mesh=False):
+#     """
+#     Top and front views of one or more OptVL geometries, overlaid.
+
+#     Args:
+#         ovls:      list of OVLSolver objects (each holds a geometry)
+#         labels:    legend label of each geometry
+#         colors:    line color of each geometry
+#         filename:  image file to write (e.g. "planform.png")
+#         show_mesh: also draw the interior vortex-lattice panels
+#     """
+#     fig, (ax_top, ax_front) = plt.subplots(2, 1, figsize=(10, 8),
+#                                            gridspec_kw={"height_ratios": [3, 1]})
+
+#     for ovl, color in zip(ovls, colors):
+#         # Top view: span (y) horizontal, x (streamwise) vertical
+#         ovl.add_mesh_plot(ax_top, xaxis="y", yaxis="x", color=color, show_mesh=show_mesh)
+#         # Front view: span (y) horizontal, z vertical
+#         ovl.add_mesh_plot(ax_front, xaxis="y", yaxis="z", color=color, show_mesh=show_mesh)
+
+#     ax_top.set_title("Top view")
+#     ax_top.set_xlabel("y [m]")
+#     ax_top.set_ylabel("x [m]")
+#     ax_top.set_aspect("equal")
+#     ax_top.invert_yaxis()  # nose up
+
+#     ax_front.set_title("Front view")
+#     ax_front.set_xlabel("y [m]")
+#     ax_front.set_ylabel("z [m]")
+#     ax_front.set_aspect("equal")
+
+#     # add_mesh_plot does not label its lines, so build the legend by hand
+#     handles = [Line2D([0], [0], color=c, label=l) for c, l in zip(colors, labels)]
+#     ax_top.legend(handles=handles, loc="lower right")
+
+#     fig.tight_layout()
+#     fig.savefig(filename, dpi=200)
+#     plt.close(fig)
+def plot_planforms(ovls, labels, colors, filename, show_mesh=False, control_file=None):
     """
     Top and front views of one or more OptVL geometries, overlaid.
 
     Args:
-        ovls:      list of OVLSolver objects (each holds a geometry)
-        labels:    legend label of each geometry
-        colors:    line color of each geometry
-        filename:  image file to write (e.g. "planform.png")
-        show_mesh: also draw the interior vortex-lattice panels
+        ovls:         list of OVLSolver objects (each holds a geometry)
+        labels:       legend label of each geometry
+        colors:       line color of each geometry
+        filename:     image file to write (e.g. "planform.png")
+        show_mesh:    also draw the interior vortex-lattice panels
+        control_file: .avl file whose control surfaces and hinges are drawn
     """
     fig, (ax_top, ax_front) = plt.subplots(2, 1, figsize=(10, 8),
                                            gridspec_kw={"height_ratios": [3, 1]})
@@ -31,6 +96,40 @@ def plot_planforms(ovls, labels, colors, filename, show_mesh=False):
         ovl.add_mesh_plot(ax_top, xaxis="y", yaxis="x", color=color, show_mesh=show_mesh)
         # Front view: span (y) horizontal, z vertical
         ovl.add_mesh_plot(ax_front, xaxis="y", yaxis="z", color=color, show_mesh=show_mesh)
+
+    # add_mesh_plot does not label its lines, so build the legend by hand
+    handles = [Line2D([0], [0], color=c, label=l) for c, l in zip(colors, labels)]
+
+    # Control surfaces (shaded) and hinge lines (dashed)
+    if control_file is not None:
+        ctrl_colors = {}
+        for s in read_avl(control_file):
+            for a, b in zip(s["sec"][:-1], s["sec"][1:]):
+                for name in a["ctrl"].keys() & b["ctrl"].keys():
+                    if name not in ctrl_colors:
+                        ctrl_colors[name] = f"C{len(ctrl_colors) + 1}"
+                        handles.append(Polygon([[0, 0]], color=ctrl_colors[name],
+                                               alpha=0.35, label=f"{name} (dashed = hinge)"))
+                    color = ctrl_colors[name]
+
+                    hinge, edge = [], []
+                    for sec in (a, b):
+                        le = sec["le"] * s["scale"] + s["shift"]
+                        c = sec["c"] * s["scale"][0]
+                        xh = sec["ctrl"][name]
+                        hinge.append([le[1], le[0] + abs(xh) * c])
+                        # positive Xhinge: trailing-edge device; negative: leading-edge
+                        edge.append([le[1], le[0] + (c if xh >= 0 else 0)])
+
+                    sides = [(hinge, edge)]
+                    if s["mirror"] is not None:
+                        flip = lambda pts: [[2 * s["mirror"] - y, x] for y, x in pts]
+                        sides.append((flip(hinge), flip(edge)))
+
+                    for h, e in sides:
+                        ax_top.add_patch(Polygon(h + e[::-1], color=color, alpha=0.35, zorder=5))
+                        ax_top.plot([p[0] for p in h], [p[1] for p in h],
+                                    "--", color=color, lw=1.8, zorder=6)
 
     ax_top.set_title("Top view")
     ax_top.set_xlabel("y [m]")
@@ -43,14 +142,11 @@ def plot_planforms(ovls, labels, colors, filename, show_mesh=False):
     ax_front.set_ylabel("z [m]")
     ax_front.set_aspect("equal")
 
-    # add_mesh_plot does not label its lines, so build the legend by hand
-    handles = [Line2D([0], [0], color=c, label=l) for c, l in zip(colors, labels)]
     ax_top.legend(handles=handles, loc="lower right")
 
     fig.tight_layout()
     fig.savefig(filename, dpi=200)
     plt.close(fig)
-
 
 def plot_sectional_cl(surfaces, filename):
     """
@@ -89,6 +185,7 @@ def plot_sectional_cl(surfaces, filename):
     fig.tight_layout()
     fig.savefig(filename, dpi=200)
     plt.close(fig)
+
 
 
 def plot_cg(ovl, x_cg, x_np, components, filename):
@@ -139,5 +236,38 @@ def plot_geometry_3d(ovl, filename):
     ax.set_aspect("equal")
     ax.set_axis_off()
 
+    fig.savefig(filename, dpi=200)
+    plt.close(fig)
+
+def plot_incidence(ovls, labels, colors, filename, surfaces=("Wing", "Tail")):
+    """
+    Spanwise section incidence of one or more OptVL geometries, one panel per surface.
+
+    Args:
+        ovls:     list of OVLSolver objects (each holds a geometry)
+        labels:   legend label of each geometry
+        colors:   line color of each geometry
+        filename: image file to write (e.g. "incidence.png")
+        surfaces: names of the surfaces to plot
+    """
+    fig, axes = plt.subplots(len(surfaces), 1, figsize=(9, 4 * len(surfaces)), squeeze=False)
+
+    for ax, surf_name in zip(axes[:, 0], surfaces):
+        for ovl, label, color in zip(ovls, labels, colors):
+            y = np.atleast_1d(ovl.get_surface_param(surf_name, "yles"))
+            ainc = np.atleast_1d(ovl.get_surface_param(surf_name, "aincs"))
+            # Surface-wide incidence (ANGLE in the .avl file)
+            angle = np.atleast_1d(ovl.get_surface_param(surf_name, "angle"))[0]
+
+            ax.plot(y, ainc + angle, "o-", color=color, ms=4, label=label)
+
+        ax.set_title(f"{surf_name}: section incidence")
+        ax.set_xlabel("y [m]")
+        ax.set_ylabel("incidence [deg]")
+        ax.set_xlim(left=0.0)
+        ax.grid(alpha=0.3)
+        ax.legend()
+
+    fig.tight_layout()
     fig.savefig(filename, dpi=200)
     plt.close(fig)

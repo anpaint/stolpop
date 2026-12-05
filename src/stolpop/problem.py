@@ -32,7 +32,10 @@ from stolpop.methods.mass_raymer import MassProperties
 from stolpop.methods.AeroCondition import AeroCondition, GEOMETRY_INPUTS
 from stolpop.methods.range import Range
 from stolpop.methods.field_performance import FieldPerformance
-from stolpop.utilities.plotting import plot_planforms, plot_geometry_3d, plot_sectional_cl, plot_cg
+from stolpop.utilities.plotting import plot_planforms, plot_geometry_3d, plot_sectional_cl, plot_cg, plot_incidence
+
+
+import matplotlib.pyplot as plt
 
 
 # Inputs of AeroCondition that get a different name at the model level
@@ -162,12 +165,13 @@ class stolProblem():
             "mass_prop",
             MassProperties(airplane_x_cg=airplane_x_cg,
                            N_z  = stol_options.Nz,
-                           W_fw = stol_options.m_fw,
-                           W_dg = stol_options.airplane_mass*9.81,
-                           W_en = stol_options.m_en,
+                           m_fw = stol_options.m_fw,
+                           m_dg = stol_options.m_dg,
+                           m_en = stol_options.m_en,
                            S_f  = stol_options.Swet_fuselage, 
                            D = np.sqrt(4*stol_options.Amax_fuselage), # Assume circular fuselage
                            L = stol_options.l_fuselage,
+                           t_c = stol_options.t_c,
                            rho_cruise = rho_cruise,
                            ),
             promotes_inputs=[("v_cruise", "V_cruise"),
@@ -218,7 +222,7 @@ class stolProblem():
         # Range
         model.add_subsystem(
             "range_calc",
-            Range(prop_eff=stol_options.propeller_efficiency, sfc=stol_options.sfc * 1.689659e-7, fuel_frac=stol_options.fuel_fraction),
+            Range(prop_eff=stol_options.propeller_efficiency, sfc=stol_options.sfc * 1.689659e-7, fuel_mass=stol_options.m_fw),
             promotes_inputs=["weight"],
             promotes_outputs=["range", "LD"],
         )
@@ -449,6 +453,7 @@ class stolProblem():
         prob.run_model()
 
         return prob
+    
 
 
     def save_results(self, output_directory: str = "results"):
@@ -487,8 +492,15 @@ class stolProblem():
         final_ovl.write_geom_file(str(out / "final_cruise.avl"))
 
         # --- Plots --- #
-        plot_planforms([self.baseline_ovl, final_ovl], labels=["baseline", "final"], colors=["tab:gray", "tab:blue"], filename=out / "planform.png")
+       
+        plot_planforms([self.baseline_ovl, final_ovl], labels=["baseline", "final"],
+                       colors=["tab:gray", "tab:blue"], filename=out / "planform.png",
+                       control_file=out / "final_cruise.avl")
         plot_geometry_3d(final_ovl, filename=out / "geometry_3d.png")
+
+        # Twist
+        plot_incidence([self.baseline_ovl, final_ovl], labels=["baseline", "final"],
+                       colors=["tab:gray", "tab:blue"], filename=out / "incidence.png")
 
         # Sectional cl
         cruise_strips = p.model.cruise.ovl.options["ovl"].get_strip_forces()

@@ -7,17 +7,25 @@ import numpy as np
 # Import stolpop
 ROOT = Path(__file__).resolve().parents[1]  # repo root (one level above scripts/)
 sys.path.insert(0, str(ROOT / "src"))
+
 from stolpop.problem import stolProblem
 
 
+# NOTE: Going to try NACA 4412, 4415 and 2412 AF's to See Differences
 # STOL airplane options
+wing_af_str     = "naca2412" 
+elevator_af_str = "naca0012"
+
 stol_options = SimpleNamespace(
     # Geometry file
     geo_file=str(ROOT / "data" / "geometry" / "stol_2sec_fullflap.avl"),
 
     # Airfoils
-    airfoil_wing=asb.Airfoil("naca4412"),
-    airfoil_tail=asb.Airfoil("naca0012"),
+
+
+    airfoil_wing=asb.Airfoil(wing_af_str),
+    airfoil_tail=asb.Airfoil(elevator_af_str),
+    t_c = float("0." + wing_af_str[-2:] ), # Read the last 2 digits from airfoil to get t_c
 
     # Fuselage (Kitfox Series 7 STi specs)
     l_fuselage=6.0,    # [m]
@@ -26,18 +34,18 @@ stol_options = SimpleNamespace(
     wing_height=1.73,  # [m]
 
     # Mass
-    airplane_mass=530.0, # [kg]
+    airplane_mass = 530.0, # [kg],
     x_cg=0.0,            # [m]
     Nz=5.7, # Ultimate load factor
     m_fw=73.5, # Mass of fuel in wing [kg]
-    m_dg=600, # Flight design gross mass [kg]
+    m_dg=600.0, # Flight design gross mass [kg] Max Light Sport Aircraft is 600 kg
     m_en=117.5, # Engine mass [kg]
         
     # Horizontal stabilizer volume coefficient
     c_HT=0.7,
 
     # Engine
-    thrust=3558.0, # [N]
+    thrust= 2800,# [N] 3558.0 is an estimated max thrust value from continental
     propeller_efficiency=0.75,
     sfc=0.32,
 
@@ -45,8 +53,6 @@ stol_options = SimpleNamespace(
     mu_roll=0.05,
     mu_brake=0.4,
 
-    # Miscellaneous
-    fuel_fraction=0.104,
     )
 
 
@@ -61,7 +67,7 @@ problem_options = SimpleNamespace(
     T_cruise=283.197,     # [K]
 
     # Modifiable constraints
-    min_range=500e3,      # [m]
+    min_range=740e3,      # [m]
     min_cruise_static_margin=0.05,
 
     # Design variable bounds
@@ -70,13 +76,13 @@ problem_options = SimpleNamespace(
     c_4_sweep=(-60,60),
     taper_ratio=(0.1,1.0),
     root_chord=(0.1, 2.0),
-    b=(0.1, 100.0),
+    b=(0.1, 100),
     aincs=(-10.0,10.0),
     wing_x_root=(-6.0,6.0),
     tail_x_root=(-6.0,6.0),
     delta_flap=(-10.0,45.0),
     flaphinge_x=(0.40,0.95),
-    elevatorhinge_x=(0.1,0.95),
+    elevatorhinge_x=(0.1,0.75),
     elevator_cruise=(-25.0,25.0),
     elevator_low=(-25.0,25.0),
     tail_c_4_sweep=(-45.0,45.0),

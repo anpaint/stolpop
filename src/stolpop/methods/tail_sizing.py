@@ -59,7 +59,7 @@ class TailSizing(om.ExplicitComponent):
         self.add_input("tail_x_root", val=4.0, units="m", desc="Tail root leading edge x")
 
         # Outputs
-        self.add_output("tail_root_chord", val=1.0, units="m", desc="Tail root chord giving c_HT")
+        self.add_output("tail_root_chord", val=0.8, units="m", desc="Tail root chord giving c_HT")
         self.add_output("tail_arm", val=4.0, units="m", desc="Wing MAC c/4 to tail MAC c/4")
         self.add_output("wing_mac", val=1.0, units="m", desc="Wing mean aerodynamic chord")
         self.add_output("tail_area_sized", val=1.0, units="m**2", desc="Tail area giving c_HT")

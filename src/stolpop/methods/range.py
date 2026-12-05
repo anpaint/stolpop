@@ -17,13 +17,13 @@ class Range(om.JaxExplicitComponent):
 
         self.options.declare("prop_eff", default = 0.75, desc = "Propeller Efficiency")
         self.options.declare("sfc", default = 0.32 * 1.689659e-7, desc="Fuel use per unit power [kg/(W*s)]")
-        self.options.declare("fuel_frac", default = 0.104, desc = "Fuel Weight / Gross Weight")
+        self.options.declare("fuel_mass", default = 73.5, desc = "Fuel Mass [kg]")
 
 
     def setup(self):
         self.add_input("CL", val = 0.5)
         self.add_input("CD", val = 0.05) 
-        self.add_input("weight", units = "N", desc = "Empty Weight Structure" )
+        self.add_input("weight", units = "N", desc = "Structural Weight" )
         self.add_output("range", units = "m")
         self.add_output("LD", desc = "Lift to Drag Ratio")
 
@@ -31,17 +31,20 @@ class Range(om.JaxExplicitComponent):
         return (
             self.options["prop_eff"],
             self.options["sfc"],
-            self.options["fuel_frac"],
+            self.options["fuel_mass"],
         )
 
     def compute_primal(self, CL, CD, weight ):
     
         eta = self.options["prop_eff"]
-        ff  = self.options["fuel_frac"]
-        sfc = self.options["sfc"]
+        
         g = 9.81
+        sfc = self.options["sfc"]
+        fuel_weight  = self.options["fuel_mass"] * g
+        # Assume L/D Estimation of CL/CD and Calculate Fuel Fraction
 
-        # Assume L/D Estimation of CL/CD
+
+        ff = fuel_weight/weight
         LD = CL/CD
         W0 = weight/(1.0-ff)
         W1 = weight

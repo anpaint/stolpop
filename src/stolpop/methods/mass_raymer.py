@@ -17,13 +17,15 @@ class MassProperties(om.JaxExplicitComponent):
 
         
         self.options.declare("N_z" ,  types=float,  default=6.0, desc="Ultimate Load Factor [G's]")
-        self.options.declare("W_fw", types=float, default=73.5, desc="Fuel Weight in Wings [kg]")
-        self.options.declare("W_dg", types=float, default=600.0, desc="FLight Design Gross Weight [kg]")         
-        self.options.declare("W_en", types=float, default=117.5, desc="Engine Weight [kg]") 
+        self.options.declare("m_fw", types=float, default=73.5, desc="Fuel Mass in Wings [kg]")
+        self.options.declare("m_dg", types=float, default=600.0, desc="FLight Design Gross Mass[kg]")         
+        self.options.declare("m_en", types=float, default=117.5, desc="Engine Mass [kg]") 
 
         self.options.declare("S_f" ,  types=float,  default=17.65, desc= "Fuselage Wetted Area [m**2]") # Estimated from Kitfox
         self.options.declare("D"   ,  types = float,  default = 1.21, desc = "Fuselage Structural Depth [m]" )
         self.options.declare("L"   ,  types = float,  default = 6.0, desc = "Fuselage Structural Length [m]")
+        self.options.declare("t_c", types = float, default = 0.12, desc = "Thickness to Chord Ratio of Airfoil as Percent")
+
         self.options.declare("rho_cruise"   ,    types = float,  default = 1.13786, desc = "Density At Cruise" )
 
 
@@ -68,12 +70,13 @@ class MassProperties(om.JaxExplicitComponent):
             self.options["tail_x_offset"],
             self.options["airplane_x_cg"],
             self.options["N_z" ],
-            self.options["W_fw"],
-            self.options["W_dg"],
-            self.options["W_en"],
+            self.options["m_fw"],
+            self.options["m_dg"],
+            self.options["m_en"],
             self.options["S_f" ],
             self.options["D"   ],
             self.options["L"   ],
+            self.options["t_c" ],
             self.options["rho_cruise"   ],
             )
 
@@ -112,13 +115,15 @@ class MassProperties(om.JaxExplicitComponent):
         o = self.options
 
         N_z  = o["N_z" ]
-        W_fw = o["W_fw"]
-        W_dg = o["W_dg"]
-        W_en = o["W_en"]
+        m_fw = o["m_fw"]
+        m_dg = o["m_dg"]
+        m_en = o["m_en"]
 
         S_f  = o["S_f" ]
         D    = o["D"   ]
         L    = o["L"   ]
+
+        t_c = o["t_c"]
 
         fus_x = o["airplane_x_cg"]
 
@@ -127,7 +132,7 @@ class MassProperties(om.JaxExplicitComponent):
         g = 9.81
 
         # Approximating t/c as the average across the planform
-        t_c = 0.12
+        
         # Get tail Length
         wing_c4 = xles[0] + 0.25*chords[0] + o["wing_x_offset"]
         tail_c4 = tail_xles[0] + 0.25*tail_chords[0] + o["tail_x_offset"]
@@ -137,6 +142,9 @@ class MassProperties(om.JaxExplicitComponent):
 
         wing_x, S_w = self._surface_area(xles, yles, chords)
         t_x, S_ht = self._surface_area(tail_xles, tail_yles, tail_chords)
+
+        tail_span = 2.0 * (tail_yles[-1] - tail_yles[0])
+        AR_ht = tail_span**2 / S_ht
 
         AR = span**2 /S_w
 
@@ -157,9 +165,9 @@ class MassProperties(om.JaxExplicitComponent):
         L_t = L_t* m_to_ft
         L   = L  * m_to_ft
 
-        W_fw = W_fw *(kg_to_lb)
-        W_dg = W_dg *(kg_to_lb)
-        W_en = W_en *(kg_to_lb)
+        W_fw = m_fw *(kg_to_lb)
+        W_dg = m_dg *(kg_to_lb)
+        W_en = m_en *(kg_to_lb)
 
         q = q*pa_to_psf
 
@@ -169,9 +177,8 @@ class MassProperties(om.JaxExplicitComponent):
         W_wing   = 0.036 * S_w ** 0.758 * W_fw**0.0035 * (AR / (jnp.cos(sweep)**2)) **0.6 * q**0.006 * taper_ratio**0.04 * (100*t_c / jnp.cos(sweep))**-0.3 * (N_z * W_dg)**0.49
         # Horizontal tail (Raymer eq. 15.47): the thickness and aspect-ratio
         # terms use the TAIL sweep and the TAIL aspect ratio (NACA 0012: t/c = 0.12)
-        tail_span = 2.0 * (tail_yles[-1] - tail_yles[0]) * m_to_ft
-        AR_ht = tail_span**2 / S_ht
-        W_hstab  = 0.016 * (N_z* W_dg)**0.414 * q**0.168 * S_ht**0.896 * (100*t_c / jnp.cos(tail_sweep))**-0.12 * (AR_ht / (jnp.cos(tail_sweep)**2))**0.043 * tail_taper_ratio **-0.02
+        t_c_hstab = 0.12
+        W_hstab  = 0.016 * (N_z* W_dg)**0.414 * q**0.168 * S_ht**0.896 * (100*t_c_hstab / jnp.cos(tail_sweep))**-0.12 * (AR_ht / (jnp.cos(tail_sweep)**2))**0.043 * tail_taper_ratio **-0.02
         W_fuse   = 0.052 * S_f**1.086 * (N_z*W_dg)**0.177 * L_t**-0.051 * (L/D)**-0.072 *q**0.241
         W_engine = 2.575*W_en**0.922
         
@@ -180,6 +187,7 @@ class MassProperties(om.JaxExplicitComponent):
         m_hstab  = W_hstab * (kg_to_lb)**-1 
         m_fuse   = W_fuse  * (kg_to_lb)**-1 
         m_engine = W_engine* (kg_to_lb)**-1 
+        
         m_total = m_wing + m_hstab + m_fuse + m_engine
 
         S_w  = S_w * (m_to_ft)**-2

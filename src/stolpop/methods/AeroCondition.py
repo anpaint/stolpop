@@ -27,7 +27,7 @@ from optvl import OVLSolver
 
 from .SolveOVL import SolveOVL, control_strip_mask
 from .StallMargin import StallMargin
-from .DragBuildup import SurfaceProfileDrag, DragBuildup
+from .dragbuildup import SurfaceProfileDrag, DragBuildup
 from .LiftoffSpeed import LiftoffSpeed
 
 
