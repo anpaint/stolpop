@@ -91,6 +91,44 @@ def plot_sectional_cl(surfaces, filename):
     plt.close(fig)
 
 
+def plot_cg(ovl, x_cg, x_np, components, filename):
+    """
+    Top view of one geometry with the airplane CG, the neutral point and the
+    CG of each mass component.
+
+    Args:
+        ovl:        OVLSolver holding the geometry
+        x_cg:       airplane CG [m]
+        x_np:       neutral point [m]
+        components: {name: (x_cg [m], mass [kg] or None)}, drawn on the centerline
+        filename:   image file to write
+    """
+    fig, ax = plt.subplots(figsize=(10, 8))
+    ovl.add_mesh_plot(ax, xaxis="y", yaxis="x", color="tab:gray", show_mesh=False)
+
+    # Airplane CG and neutral point as lines across the span
+    ax.axhline(x_cg, color="tab:red", lw=1.5, label=f"CG  x = {x_cg:.3f} m")
+    ax.axhline(x_np, color="tab:green", lw=1.5, ls="--", label=f"neutral point  x = {x_np:.3f} m")
+
+    # Component CGs on the centerline
+    markers = ["s", "^", "D", "v", "P"]
+    for (name, (x, mass)), marker in zip(components.items(), markers):
+        text = f"{name}  x = {x:.3f} m" + (f", {mass:.1f} kg" if mass is not None else "")
+        ax.plot(0.0, x, marker, ms=9, mec="black", label=text)
+
+    ax.set_title(f"CG and neutral point (static margin = (x_np - x_cg) / Cref)")
+    ax.set_xlabel("y [m]")
+    ax.set_ylabel("x [m]")
+    ax.set_aspect("equal")
+    ax.invert_yaxis()  # nose up
+    ax.grid(alpha=0.3)
+    ax.legend(loc="lower right", fontsize=8)
+
+    fig.tight_layout()
+    fig.savefig(filename, dpi=200)
+    plt.close(fig)
+
+
 def plot_geometry_3d(ovl, filename):
     """
     3D view of one OptVL geometry (OptVL's plot_geom_3d on our own axis).

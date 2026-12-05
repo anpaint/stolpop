@@ -27,11 +27,12 @@ import aerosandbox as asb
 from optvl import OVLSolver, Differencer
 
 from stolpop.methods_2.geometry import GeometryParametrizationComp
+from stolpop.methods_2.tail_sizing import TailSizing
 from stolpop.methods_2.mass_raymer import MassProperties
 from stolpop.methods_2.AeroCondition import AeroCondition, GEOMETRY_INPUTS
 from stolpop.methods_2.range import Range
 from stolpop.methods_2.field_performance import FieldPerformance
-from stolpop.utilities.plotting import plot_planforms, plot_geometry_3d, plot_sectional_cl
+from stolpop.utilities.plotting import plot_planforms, plot_geometry_3d, plot_sectional_cl, plot_cg
 
 
 # Inputs of AeroCondition that get a different name at the model level
@@ -83,10 +84,15 @@ class stolProblem():
         airplane_mass = 530.0  # [kg]
         airplane_x_cg = 0.35   # [m], same axes as the wing xles
 
+        # Horizontal tail volume coefficient: sets the tail size (Raymer Table 6.4,
+        # 0.70 = single engine general aviation)
+        c_HT = 0.70
+
         # Baseline geometry from the .avl file
         baseline_ovl = OVLSolver(geo_file=stol_options.geo_file)
         geom = baseline_ovl.get_surface_params()
         self.baseline_ovl = baseline_ovl  # kept for the baseline-vs-final plots
+        self.airplane_x_cg = airplane_x_cg  # kept for the CG plot
         wing = geom["Wing"]
         tail = geom["Tail"]
 
@@ -95,10 +101,19 @@ class stolProblem():
         # Subsystems
         # ------------------------------------------------------------------ #
 
-        # Section y-locations of the baseline (the planform scales them with the span)
+        # Section y-locations of the baseline
         baseline = model.add_subsystem("baseline", om.IndepVarComp())
         baseline.add_output("yles_in", val=wing["yles"], units="m")
         baseline.add_output("tail_yles_in", val=tail["yles"], units="m")
+
+        # Tail sizing
+        model.add_subsystem(
+            "tail_sizing",
+            TailSizing(c_HT=c_HT),
+            promotes_inputs=["root_chord", "taper_ratio", "b", "c_4_sweep", "wing_x_root",
+                             "tail_taper_ratio", "tail_b", "tail_c_4_sweep", "tail_x_root"],
+            promotes_outputs=["tail_root_chord", "tail_arm", "wing_mac"],
+        )
 
         # Geometry
         model.add_subsystem(
@@ -110,6 +125,7 @@ class stolProblem():
                              ("wing_dihedral", "dihedral"),
                              "b",
                              "flaphinge_x",
+                             "wing_x_root",
                              "tail_root_chord",
                              ("tail_c/4_sweep", "tail_c_4_sweep"),
                              "tail_taper_ratio",
@@ -163,10 +179,12 @@ class stolProblem():
                              "area",
                              "tail_area",
                              "tail_mass",
-                             "tail_x_cg"],
+                             "tail_x_cg",
+                             "wing_mass",
+                             "wing_x_cg"],
                             )
 
-        # Cruise aerodynamics: trimmed to level flight at V_cruise
+        # Cruise aerodynamics
         model.add_subsystem(
             "cruise",
             AeroCondition(ovl=OVLSolver(geo_file=stol_options.geo_file), condition="cruise",
@@ -175,7 +193,7 @@ class stolProblem():
             promotes_inputs=aero_promotes([("V", "V_cruise"), "weight"]),
         )
 
-        # Low speed aerodynamics: alpha_low with flaps, liftoff speed from CL, stall margins
+        # Low speed aerodynamics
         model.add_subsystem(
             "lowspeed",
             AeroCondition(ovl=OVLSolver(geo_file=stol_options.geo_file), condition="lowspeed",
@@ -184,7 +202,7 @@ class stolProblem():
             promotes_inputs=aero_promotes([("alpha", "alpha_low"), "delta_flap", "weight"]),
         )
 
-        # Range (cruise L/D)
+        # Range
         model.add_subsystem(
             "range_calc",
             Range(prop_eff=0.75, sfc=0.32 * 1.689659e-7, fuel_frac=0.104),
@@ -194,8 +212,7 @@ class stolProblem():
         model.connect("cruise.CL", "range_calc.CL")
         model.connect("cruise.CD", "range_calc.CD")
 
-        # Field performance (low speed). The ground-effect term K_g*CL^2 already
-        # models the induced drag, so only the parasite drag CD0 is passed as CD.
+        # Short-field performance
         model.add_subsystem(
             "field_perf",
             FieldPerformance(thrust=3558.0, mu_roll=0.05, mu_brake=0.4, wing_height=1.73, density=rho_low),
@@ -207,10 +224,17 @@ class stolProblem():
         model.connect("lowspeed.e", "field_perf.e")
         model.connect("lowspeed.V", "field_perf.v_lowspeed")
 
-        # Twist differences (washout constraint)
+        # Twist differences
         model.add_subsystem("differ_aincs", Differencer(),
                             promotes_inputs=[("input_vec", "aincs")],
                             promotes_outputs=["diff_vec"])
+
+        model.add_subsystem("wing_tail_gap",
+                            om.ExecComp("gap = tail_x_root - wing_x_root - root_chord",
+                                        gap={"units": "m"}, tail_x_root={"units": "m"},
+                                        wing_x_root={"units": "m"}, root_chord={"units": "m"}),
+                            promotes_inputs=["tail_x_root", "wing_x_root", "root_chord"],
+                            promotes_outputs=[("gap", "wing_tail_gap")])
 
 
         # ------------------------------------------------------------------ #
@@ -226,11 +250,12 @@ class stolProblem():
         model.set_input_defaults("dihedral", val=wing["zles"][-1] - wing["zles"][0], units="m")
         model.set_input_defaults("b", val=2.0 * dy_wing, units="m")
         model.set_input_defaults("aincs", val=wing["aincs"], units="deg")
+        model.set_input_defaults("wing_x_root", val=wing["xles"][0], units="m")
 
         # Tail
         dy_tail = tail["yles"][-1] - tail["yles"][0]
         dx_c4_tail = (tail["xles"][-1] + 0.25 * tail["chords"][-1]) - (tail["xles"][0] + 0.25 * tail["chords"][0])
-        model.set_input_defaults("tail_root_chord", val=tail["chords"][0], units="m")
+        # (tail_root_chord: computed by tail_sizing, no starting value needed)
         model.set_input_defaults("tail_taper_ratio", val=tail["chords"][-1] / tail["chords"][0])
         model.set_input_defaults("tail_c_4_sweep", val=np.degrees(np.arctan2(dx_c4_tail, dy_tail)), units="deg")
         model.set_input_defaults("tail_dihedral", val=tail["zles"][-1] - tail["zles"][0], units="m")
@@ -251,26 +276,32 @@ class stolProblem():
         # ------------------------------------------------------------------ #
 
         # Flight conditions
-        model.add_design_var("V_cruise", lower=10.0, upper=200.0, units="m/s")
-        model.add_design_var("alpha_low", lower=-30.0, upper=30.0, units="deg")
+        model.add_design_var("V_cruise", lower=40.0, upper=200.0, units="m/s", ref=60.0)
+        model.add_design_var("alpha_low", lower=-30.0, upper=30.0, units="deg", ref=10.0)
 
         # Main wing (dihedral not a design variable)
-        model.add_design_var("c_4_sweep", lower=0, upper=60.0, units="deg")
-        model.add_design_var("taper_ratio", lower=0.1, upper=1.0)
-        model.add_design_var("root_chord", lower=0.1, upper=2.5, units="m")
-        model.add_design_var("b", lower=1.0, upper=100.0, units="m")
-        model.add_design_var("aincs", lower=-10.0, upper=10.0, units="deg")
+        model.add_design_var("c_4_sweep", lower=0, upper=60.0, units="deg", ref=10.0)
+        model.add_design_var("taper_ratio", lower=0.1, upper=1.0, ref=1.0)
+        model.add_design_var("root_chord", lower=0.1, upper=2.5, units="m", ref=1.0)
+        model.add_design_var("b", lower=1.0, upper=100.0, units="m", ref=10.0)
+        model.add_design_var("aincs", lower=-10.0, upper=10.0, units="deg", ref=5.0)
+
+        # Wing and tail root leading-edge positions (fuselage axes, the fixed
+        # fuselage + engine mass sits at airplane_x_cg). Moving them changes the
+        # CG, the neutral point and the tail arm. Tail kept within the fuselage
+        # structural length (L = 6 m in the mass model).
+        model.add_design_var("wing_x_root", lower=-1.5, upper=1.5, units="m", ref=1.0)
+        model.add_design_var("tail_x_root", lower=1.5, upper=6.0, units="m", ref=5.0)
 
         # Flap and elevator
-        model.add_design_var("delta_flap", lower=-60.0, upper=60.0, units="deg")
-        model.add_design_var("flaphinge_x", lower=0.40, upper=0.95)
-        model.add_design_var("elevatorhinge_x", lower=0.1, upper=0.95)
+        model.add_design_var("delta_flap", lower=-10.0, upper=45.0, units="deg", ref=30.0)
+        model.add_design_var("flaphinge_x", lower=0.40, upper=0.95, ref=1.0)
+        model.add_design_var("elevatorhinge_x", lower=0.1, upper=0.95, ref=1.0)
 
         # Tail
-        model.add_design_var("tail_c_4_sweep", lower=0.0, upper=45.0, units="deg")
-        model.add_design_var("tail_taper_ratio", lower=0.1, upper=1.0)
-        model.add_design_var("tail_root_chord", lower=0.1, upper=2.0, units="m")
-        model.add_design_var("tail_b", lower=1.0, upper=10.0, units="m")
+        model.add_design_var("tail_c_4_sweep", lower=0.0, upper=45.0, units="deg", ref=10.0)
+        model.add_design_var("tail_taper_ratio", lower=0.1, upper=1.0, ref=1.0)
+        model.add_design_var("tail_b", lower=1.0, upper=10.0, units="m", ref=5.0)
 
 
         # ------------------------------------------------------------------ #
@@ -293,6 +324,9 @@ class stolProblem():
         # Twist can only decrease outboard
         model.add_constraint("diff_vec", upper=0.0, linear=True)
 
+        # Tail behind the wing
+        model.add_constraint("wing_tail_gap", lower=0.0, linear=True)
+
 
         # ------------------------------------------------------------------ #
         # Objective
@@ -304,15 +338,19 @@ class stolProblem():
 
     # ---------------------------------------------------------------------- #
     def setup(self):
-        """Create and set up the OpenMDAO problem (without a driver)."""
+        """
+        Create and set up the OpenMDAO problem
+        """
         prob = om.Problem(self.model)
-        prob.setup(mode="fwd")  # fewer design variables than constraint entries
+        prob.setup(mode="fwd")
         self.prob = prob
         return prob
 
 
     def analyze(self):
-        """Run the model once and print a summary."""
+        """
+        Run the model once and print a summary
+        """
         prob = self.setup()
         prob.run_model()
         self.print_summary()
@@ -364,17 +402,10 @@ class stolProblem():
             prob.model.lowspeed.ovl.options["tecplot_dir"] = str(tecplot_dir)
             print(f"Writing cruise and low speed Tecplot files to {Path(tecplot_dir).resolve()}")
 
-        prob.run_driver()
-
-        # Re-run at the final design variables. The last model evaluation of the
-        # driver may have been a finite-difference perturbation, which would leave
-        # the OptVL objects holding a slightly perturbed geometry.
-        # (With tecplot_dir set, this also writes the final design as the last file.)
-        prob.run_model()
-
-        self.print_summary()
-        self.save_results(out_dir)
-        print(f"Optimization history recorded in {Path(prob.get_outputs_dir()) / recorder_file}")
+        try:
+            prob.run_driver()
+        except om.AnalysisError as err:
+            print(f"\n*** Driver stopped by an analysis failure:\n    {err}")
 
         return prob
 
@@ -410,6 +441,7 @@ class stolProblem():
             planform.png        top and front views, baseline vs final
             geometry_3d.png     3D view of the final geometry
             sectional_cl.png    spanwise strip cl, cruise and low speed, with cl_max
+            cg.png              top view with the CG, neutral point and component CGs
         """
         p = self.prob
         out = Path(out_dir)
@@ -420,6 +452,8 @@ class stolProblem():
                        for name in p.model.get_design_vars(use_prom_ivc=True)}
         outputs = {name: np.atleast_1d(p.get_val(name)).tolist()
                    for name in ["total_distance", "range", "LD", "weight", "area", "span", "x_cg",
+                                "wing_mass", "wing_x_cg", "tail_mass", "tail_x_cg", "wing_tail_gap",
+                                "tail_root_chord", "tail_arm", "wing_mac", "tail_area",
                                 "cruise.CL", "cruise.CD", "cruise.alpha_trim", "cruise.elevator",
                                 "cruise.static_margin", "lowspeed.CL", "lowspeed.CD",
                                 "lowspeed.alpha_trim", "lowspeed.elevator", "lowspeed.V",
@@ -454,6 +488,18 @@ class stolProblem():
             })
         plot_sectional_cl(surfaces, filename=out / "sectional_cl.png")
 
+        # CG and neutral point. OptVL's static margin is (x_np - x_cg) / Cref
+        # with Cref = Sref / span (set in SolveOVL), so x_np = x_cg + SM * Cref.
+        x_cg = p.get_val("x_cg")[0]
+        Cref = p.get_val("area")[0] / p.get_val("span")[0]
+        x_np = x_cg + p.get_val("cruise.static_margin")[0] * Cref
+        plot_cg(final_ovl,
+                x_cg=x_cg, x_np=x_np,
+                components={"wing": (p.get_val("wing_x_cg")[0], p.get_val("wing_mass")[0]),
+                            "tail": (p.get_val("tail_x_cg")[0], p.get_val("tail_mass")[0]),
+                            "fuselage + engine": (self.airplane_x_cg, None)},
+                filename=out / "cg.png")
+
         print(f"Saved design.json, final_cruise.avl and the plots to {out.resolve()}")
 
 
@@ -469,6 +515,10 @@ class stolProblem():
         print(f"  Range                       = {val('range')[0] / 1e3:10.1f} km  (L/D = {val('LD')[0]:.2f})")
         print(f"  Weight                      = {val('weight')[0]:10.1f} N")
         print(f"  Wing area / span            = {val('area')[0]:10.3f} m^2 / {val('span')[0]:.3f} m")
+        print(f"  Wing / tail root LE x       = {val('wing_x_root')[0]:10.3f} m / {val('tail_x_root')[0]:.3f} m"
+              f"   x_cg = {val('x_cg')[0]:.3f} m")
+        print(f"  Tail (c_HT sized)           = {val('tail_area')[0]:10.3f} m^2, root chord {val('tail_root_chord')[0]:.3f} m,"
+              f" arm {val('tail_arm')[0]:.3f} m")
         print("-" * 70)
         print("  Cruise:   V = {:6.2f} m/s  CL = {:.4f}  CD = {:.5f}  alpha = {:6.2f} deg  elev = {:6.2f} deg  SM = {:.3f}".format(
             val("V_cruise")[0], val("cruise.CL")[0], val("cruise.CD")[0],

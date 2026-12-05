@@ -39,7 +39,10 @@ AERO_ALIASES = {"wing_aincs": "aincs", "Sref": "area"}
 
 
 def aero_promotes(extra):
-    """Promoted inputs of an AeroCondition group: geometry (with aliases) plus condition inputs."""
+    """
+    Promoted inputs of an AeroCondition group: geometry (with aliases) plus condition inputs
+    """
+
     geometry = [(name, AERO_ALIASES[name]) if name in AERO_ALIASES else name for name in GEOMETRY_INPUTS]
     return geometry + extra
 
@@ -194,7 +197,7 @@ class stolProblem():
 
 
         # ------------------------------------------------------------------ #
-        # Starting values (from the .avl file)
+        # Starting values
         # ------------------------------------------------------------------ #
 
         # Main wing
@@ -260,12 +263,12 @@ class stolProblem():
         # Mission
         model.add_constraint("range", lower=500e3, ref=740e3)
 
-        # Stall at the low speed condition (method of critical sections)
+        # Stall at the low speed condition
         model.add_constraint("lowspeed.stall_wing.margin_max", upper=0.0)
         model.add_constraint("lowspeed.stall_tail.margin_max", upper=0.0)
         model.add_constraint("lowspeed.stall_tail.margin_min", upper=0.0)
 
-        # Trim must be reachable with the elevator, and the airplane statically stable
+        # Trim must be reachable with the elevator and statically stable
         model.add_constraint("cruise.elevator", lower=-25.0, upper=25.0, ref=25.0)
         model.add_constraint("lowspeed.elevator", lower=-25.0, upper=25.0, ref=25.0)
         model.add_constraint("cruise.static_margin", lower=0.05)
@@ -284,7 +287,9 @@ class stolProblem():
 
     # ---------------------------------------------------------------------- #
     def setup(self):
-        """Create and set up the OpenMDAO problem (without a driver)."""
+        """
+        Create and set up the OpenMDAO problem
+        """
         prob = om.Problem(self.model)
         prob.setup(mode="fwd")  # fewer design variables than constraint entries
         self.prob = prob
@@ -292,7 +297,9 @@ class stolProblem():
 
 
     def analyze(self):
-        """Run the model once and print a summary."""
+        """
+        Run the model once and print a summary
+        """
         prob = self.setup()
         prob.run_model()
         self.print_summary()
@@ -317,6 +324,7 @@ class stolProblem():
                      the optimizer evaluates, for making a ParaView movie of the
                      optimization
         """
+
         prob = om.Problem(self.model)
 
         # Driver
@@ -361,10 +369,10 @@ class stolProblem():
 
     def load_design(self, recorder_file: str = "opt_history.sql"):
         """
-        Set up the problem at the last design recorded by the driver (no re-optimization).
-
-        Useful to post-process (summary, plots, .avl file) a finished optimization.
+        Set up the problem at the last design recorded by the driver (no re-optimization)
+        Useful to post-process (summary, plots, .avl file) a finished optimization
         """
+
         reader = om.CaseReader(recorder_file)
         driver_cases = reader.list_cases("driver", recurse=False, out_stream=None)
         last_case = reader.get_case(driver_cases[-1])
@@ -385,12 +393,13 @@ class stolProblem():
         Save the current design (self.prob must have been run):
 
             design.json         design variables and main outputs
-            final_cruise.avl    final geometry written by OptVL (cruise case: flap up,
+            final_cruise.avl    final geometry written by OptVL (cruise case: flap up
                                 moment reference at the CG)
             planform.png        top and front views, baseline vs final
             geometry_3d.png     3D view of the final geometry
             sectional_cl.png    spanwise strip cl, cruise and low speed, with cl_max
         """
+
         p = self.prob
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
@@ -407,7 +416,7 @@ class stolProblem():
         with open(out / "design.json", "w") as fid:
             json.dump({"design_vars": design_vars, "outputs": outputs}, fid, indent=2)
 
-        # --- Final geometry (the cruise OptVL object holds the current design) --- #
+        # --- Final geometry  --- #
         final_ovl = p.model.cruise.ovl.options["ovl"]
         final_ovl.write_geom_file(str(out / "final_cruise.avl"))
 
@@ -416,8 +425,7 @@ class stolProblem():
                        colors=["tab:gray", "tab:blue"], filename=out / "planform.png")
         plot_geometry_3d(final_ovl, filename=out / "geometry_3d.png")
 
-        # Sectional cl. Strip y-locations come from each condition's OptVL object
-        # (both hold the current design after run_model).
+        # Sectional cl
         cruise_strips = p.model.cruise.ovl.options["ovl"].get_strip_forces()
         low_strips = p.model.lowspeed.ovl.options["ovl"].get_strip_forces()
         surfaces = []
@@ -438,7 +446,10 @@ class stolProblem():
 
 
     def print_summary(self):
-        """Print the main results of the current point."""
+        """
+        Print the main results of the current point
+        """
+
         p = self.prob
 
         def val(name):
@@ -460,3 +471,4 @@ class stolProblem():
         print("  Max tail stall margin               = {:+.4f} / {:+.4f}".format(
             val("lowspeed.stall_tail.margin_max").max(), val("lowspeed.stall_tail.margin_min").max()))
         print("=" * 70 + "\n")
+

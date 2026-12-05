@@ -59,6 +59,8 @@ class MassProperties(om.JaxExplicitComponent):
         self.add_output("tail_area", desc ="Tail Planform Area", units = "m**2")
         self.add_output("tail_mass", desc ="Tail Mass", units = "kg")
         self.add_output("tail_x_cg", desc ="Tail Cg Location", units = "m")
+        self.add_output("wing_mass", desc ="Wing Mass", units = "kg")
+        self.add_output("wing_x_cg", desc ="Wing Cg Location", units = "m")
 
     def get_self_statics(self): 
             return (
@@ -165,7 +167,11 @@ class MassProperties(om.JaxExplicitComponent):
         tail_sweep = jnp.deg2rad(tail_c_4_sweep)
 
         W_wing   = 0.036 * S_w ** 0.758 * W_fw**0.0035 * (AR / (jnp.cos(sweep)**2)) **0.6 * q**0.006 * taper_ratio**0.04 * (100*t_c / jnp.cos(sweep))**-0.3 * (N_z * W_dg)**0.49
-        W_hstab  = 0.016 * (N_z* W_dg)**0.414 * q**0.168 * S_ht**0.896 * (100*t_c / jnp.cos(sweep))**-0.12 * (AR / (jnp.cos(tail_sweep)**2))**0.043 * tail_taper_ratio **-0.02
+        # Horizontal tail (Raymer eq. 15.47): the thickness and aspect-ratio
+        # terms use the TAIL sweep and the TAIL aspect ratio (NACA 0012: t/c = 0.12)
+        tail_span = 2.0 * (tail_yles[-1] - tail_yles[0]) * m_to_ft
+        AR_ht = tail_span**2 / S_ht
+        W_hstab  = 0.016 * (N_z* W_dg)**0.414 * q**0.168 * S_ht**0.896 * (100*t_c / jnp.cos(tail_sweep))**-0.12 * (AR_ht / (jnp.cos(tail_sweep)**2))**0.043 * tail_taper_ratio **-0.02
         W_fuse   = 0.052 * S_f**1.086 * (N_z*W_dg)**0.177 * L_t**-0.051 * (L/D)**-0.072 *q**0.241
         W_engine = 2.575*W_en**0.922
         
@@ -180,9 +186,7 @@ class MassProperties(om.JaxExplicitComponent):
         S_ht = S_ht * (m_to_ft)**-2
         S_f  = S_f * (m_to_ft)**-2
 
-        # Update position with any offsets
-        wing_x = wing_x + self.options["wing_x_offset"]
-        t_x = t_x + self.options["tail_x_offset"]
+        # (The x offsets were already added to wing_x and t_x above)
 
         x_cg = jnp.atleast_1d(
             (m_wing*wing_x + m_hstab*t_x + (m_fuse + m_engine)*fus_x) / m_total
@@ -192,5 +196,7 @@ class MassProperties(om.JaxExplicitComponent):
         tail_area = jnp.atleast_1d(S_ht)
         tail_mass = jnp.atleast_1d(m_hstab)
         tail_x_cg = jnp.atleast_1d(t_x)
+        wing_mass = jnp.atleast_1d(m_wing)
+        wing_x_cg = jnp.atleast_1d(wing_x)
 
-        return x_cg, weight, area, tail_area, tail_mass, tail_x_cg
+        return x_cg, weight, area, tail_area, tail_mass, tail_x_cg, wing_mass, wing_x_cg

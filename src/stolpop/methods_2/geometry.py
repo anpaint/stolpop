@@ -21,6 +21,7 @@ class GeometryParametrizationComp(om.ExplicitComponent):
         self.add_input("wing_dihedral", val=0.0, units="m")
         self.add_input("b", val=10.0, units="m")
         self.add_input("flaphinge_x", val=0.70)
+        self.add_input("wing_x_root", val=0.0, units="m", desc="x of the wing root leading edge")
 
         # Tail
         self.add_input("tail_yles_in", shape_by_conn=True, units="m")
@@ -64,7 +65,7 @@ class GeometryParametrizationComp(om.ExplicitComponent):
             inputs["wing_c/4_sweep"][0], inputs["wing_taper_ratio"][0],
             inputs["wing_dihedral"][0], inputs["b"][0],
         )
-        outputs["wing_xles_out"] = x
+        outputs["wing_xles_out"] = inputs["wing_x_root"][0] + x
         outputs["wing_yles_out"] = y
         outputs["wing_zles_out"] = z
         outputs["wing_chords_out"] = c
