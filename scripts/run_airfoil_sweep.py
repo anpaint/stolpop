@@ -67,7 +67,7 @@ stol_base = SimpleNamespace(
 
     thrust=3558, 
     propeller_efficiency=0.75, 
-    sfc= 0.1*1.689659e-6, # [kg/(W-s)]
+    sfc= 0.32 * 1.689659e-7, # [kg/(W-s)]
 
     mu_roll=0.05,
     mu_brake=0.4,
@@ -92,7 +92,7 @@ problem_options = SimpleNamespace(
     alpha_low=(-30, 30), 
     c_4_sweep=(0.0, 60),
     taper_ratio=(0.1, 1.0), 
-    root_chord=(0.1, 2.0),
+    root_chord=(0.3, 2.0),
     b=(3.0, 100.0),
     aincs=(-10.0, 10.0), 
     wing_x_root=(-6.0, 6.0), 
@@ -104,8 +104,8 @@ problem_options = SimpleNamespace(
     elevator_cruise=(-25.0, 25.0), 
     elevator_low=(-25.0, 25.0),
     tail_c_4_sweep=(0.0, 45.0), 
-    tail_taper_ratio=(0.1, 1.0), 
-    tail_b=(0.1, 5.0),
+    tail_taper_ratio=(0.2, 1.0), 
+    tail_b=(0.3, 5.0),
 )
 
 solver_options = SimpleNamespace(nf_options={"model_size": "large", "n_crit": 9.0})
