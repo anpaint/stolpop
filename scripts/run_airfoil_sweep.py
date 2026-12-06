@@ -73,6 +73,7 @@ stol_base = SimpleNamespace(
     mu_brake=0.4,
 )
 
+
 problem_options = SimpleNamespace(
     rho_low=1.225, 
     mu_low=1.81206e-05, 
@@ -92,20 +93,20 @@ problem_options = SimpleNamespace(
     alpha_low=(-30, 30), 
     c_4_sweep=(0.0, 60),
     taper_ratio=(0.1, 1.0), 
-    root_chord=(0.1, 2.0),
+    root_chord=(0.3, 2.0),
     b=(3.0, 100.0),
     aincs=(-10.0, 10.0), 
     wing_x_root=(-6.0, 6.0), 
     tail_x_root=(-6.0, 6.0),
     delta_flap=(-10.0, 45.0), 
-    flaphinge_x=(0.40, 0.95),
+    flaphinge_x=(0.6, 0.75),
 
     elevatorhinge_x=(0.1, 0.75),
     elevator_cruise=(-25.0, 25.0), 
     elevator_low=(-25.0, 25.0),
     tail_c_4_sweep=(0.0, 45.0), 
-    tail_taper_ratio=(0.1, 1.0), 
-    tail_b=(0.1, 10.0),
+    tail_taper_ratio=(0.2, 1.0), 
+    tail_b=(0.3, 5.0),
 )
 
 solver_options = SimpleNamespace(nf_options={"model_size": "large", "n_crit": 9.0})
