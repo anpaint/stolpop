@@ -21,11 +21,13 @@ stol_options = SimpleNamespace(
     geo_file=str(ROOT / "data" / "geometry" / "stol_2sec_fullflap.avl"),
 
     # Airfoils
-
-
     airfoil_wing=asb.Airfoil(wing_af_str),
     airfoil_tail=asb.Airfoil(elevator_af_str),
     t_c = float("0." + wing_af_str[-2:] ), # Read the last 2 digits from airfoil to get t_c
+
+    # Drag at cruise fudge-factor
+    CD_fudge=0.05,
+    S_fudge=13.75,
 
     # Fuselage (Kitfox Series 7 STi specs)
     l_fuselage=6.0,    # [m]

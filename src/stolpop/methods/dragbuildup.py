@@ -209,9 +209,9 @@ class DragBuildup(om.ExplicitComponent):
         self.options.declare("Amax_fus", types=float, default=1.0, desc="Fuselage max cross-section area [m^2]")
         self.options.declare("Swet_fus", types=float, default=1.0, desc="Fuselage wetted area [m^2]")
         self.options.declare("Q_fus", types=float, default=1.0, desc="Fuselage interference factor")
-
         self.options.declare("leak_frac", types=float, default=0.10, desc="Leakage and protuberance fraction")
-
+        self.options.declare("CD_fudge", types=float, default=0.00, desc="Fudge drag number")
+        self.options.declare("S_fudge", types=float, default=0.00, desc="Area Fudge drag number")
 
     def setup(self):
         """
@@ -241,7 +241,7 @@ class DragBuildup(om.ExplicitComponent):
         V = inputs["V"][0]
         Sref = inputs["Sref"][0]
 
-        # --- Fuselage (Raymer) --- #
+        # Fuselage
         Re_fus = opt["rho"] * V * opt["l_fus"] / opt["mu"]
         mach = V / np.sqrt(opt["gamma"] * opt["R"] * opt["T"])
 
@@ -251,9 +251,12 @@ class DragBuildup(om.ExplicitComponent):
         FF = 0.9 + 5.0 / fineness**1.5 + fineness / 400.0                    # form factor
         CDp_fus = Cf * FF * opt["Q_fus"] * opt["Swet_fus"] / Sref
 
-        # --- Totals --- #
+        # Fudge factor
+        CD_fudge = self.options["CD_fudge"]*self.options["S_fudge"]/Sref
+
+        # Totals
         CD0 = (1.0 + opt["leak_frac"]) * (inputs["CDp_wing"] + inputs["CDp_tail"] + CDp_fus)
 
         outputs["CDp_fus"] = CDp_fus
-        outputs["CD0"] = CD0 + 0.1
-        outputs["CD"] = CD0 + inputs["CDi"]
+        outputs["CD0"] = CD0 + CD_fudge
+        outputs["CD"] = CD0 + inputs["CDi"] + CD_fudge

@@ -55,6 +55,11 @@ stol_base = SimpleNamespace(
     Amax_fuselage=((1.0922/2)**2) * np.pi,
     Swet_fuselage=np.pi * 1.0922/2 * (1.0922 + np.sqrt(6.0**2 + (1.0922/2)**2)),
     wing_height=1.73,
+
+    # Drag Adjustment Factors
+    CD_fudge=0.05,
+    S_fudge=13.75,
+    
     # Mass
     airplane_mass=530.0, 
     x_cg=0.0, 
@@ -106,7 +111,7 @@ problem_options = SimpleNamespace(
     elevator_low=(-25.0, 25.0),
     tail_c_4_sweep=(0.0, 45.0), 
     tail_taper_ratio=(0.2, 1.0), 
-    tail_b=(0.3, 5.0),
+    tail_b=(0.2, 5.0),
 )
 
 solver_options = SimpleNamespace(nf_options={"model_size": "large", "n_crit": 9.0})

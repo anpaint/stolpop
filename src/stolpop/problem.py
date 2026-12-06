@@ -204,7 +204,7 @@ class stolProblem():
             AeroCondition(ovl=OVLSolver(geo_file=stol_options.geo_file), condition="cruise",
                           elevator_mode="input", alpha_mode="input",
                           airfoil_wing=af_wing, airfoil_tail=af_tail, nf_options=nf_options,
-                          rho=rho_cruise, mu=mu_cruise, T=T_cruise, fuselage=fuselage),
+                          rho=rho_cruise, mu=mu_cruise, T=T_cruise, fuselage=fuselage, CD_fudge = stol_options.CD_fudge, S_fudge = stol_options.S_fudge),
             promotes_inputs=aero_promotes([("V", "V_cruise"), ("alpha", "alpha_cruise"),
                                            ("elevator", "elevator_cruise")]),
         )
@@ -225,7 +225,7 @@ class stolProblem():
             AeroCondition(ovl=OVLSolver(geo_file=stol_options.geo_file), condition="lowspeed",
                           elevator_mode="input",
                           airfoil_wing=af_wing, airfoil_tail=af_tail, nf_options=nf_options,
-                          rho=rho_low, mu=mu_low, T=T_low, fuselage=fuselage, k_stall=1.1),
+                          rho=rho_low, mu=mu_low, T=T_low, fuselage=fuselage, k_stall=1.1, CD_fudge = stol_options.CD_fudge, S_fudge = stol_options.S_fudge),
             promotes_inputs=aero_promotes([("alpha", "alpha_low"), "delta_flap", "weight",
                                            ("elevator", "elevator_low")]),
         )

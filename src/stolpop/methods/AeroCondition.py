@@ -48,6 +48,9 @@ class AeroCondition(om.Group):
                              desc="trim: AVL trims Cm = 0 with the elevator; input: elevator is a group input")
         self.options.declare("alpha_mode", values=["CL", "input"], default="CL",
                              desc="Cruise only. CL: AVL solves alpha for CL = W/qS; input: alpha is a group input")
+        
+        self.options.declare("CD_fudge", types=float, default = 0.0, desc = "CD Fudge Factor for Extra Drag Sources")
+        self.options.declare("S_fudge", types=float, default = 0.0, desc = "Wing Area Fudge Factor for Extra Drag Sources")
 
         self.options.declare("airfoil_wing", types=asb.Airfoil, recordable=False)
         self.options.declare("airfoil_tail", types=asb.Airfoil, recordable=False)
@@ -164,9 +167,12 @@ class AeroCondition(om.Group):
             self.connect(f"ovl.{surf}_area", f"drag_{surf}.area")
 
         # ---------------- Drag build-up ---------------- #
+        CD_fudge = self.options["CD_fudge"]
+        S_fudge = self.options["S_fudge"]
+
         self.add_subsystem(
             "drag_buildup",
-            DragBuildup(rho=opt["rho"], mu=opt["mu"], T=opt["T"], **opt["fuselage"]),
+            DragBuildup(rho=opt["rho"], mu=opt["mu"], T=opt["T"], **opt["fuselage"], CD_fudge = CD_fudge, S_fudge = S_fudge),
             promotes_inputs=["CDi", "V", "Sref"],
             promotes_outputs=["CD0", "CD"],
         )
