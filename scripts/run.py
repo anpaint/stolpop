@@ -70,18 +70,18 @@ problem_options = SimpleNamespace(
 
     # Modifiable constraints
     V_cruise=60.0,         # [m/s] cruise speed (setting)
-    min_range=740e3,      # [m]
+    min_range=500e3,      # [m]
     min_cruise_static_margin=0.05,
     min_lowspeed_static_margin=0.05,
-    min_wing_loading = 30, # kg/m**2
+    min_wing_loading = 50, # kg/m**2
     max_length=6.0,       # [m] wing root LE to tail TE
 
     # Design variable bounds
     alpha_cruise=(-10.0, 15.0), # [deg]
     alpha_low=(-30, 30),
-    c_4_sweep=(-10,60),
+    c_4_sweep=(0,60),
     taper_ratio=(0.1,1.0),
-    root_chord=(0.1, 2.0),
+    root_chord=(0.1, 3.0),
     b=(0.1, 100),
     aincs=(-10.0,10.0),
     wing_x_root=(-6.0,6.0),
@@ -93,7 +93,7 @@ problem_options = SimpleNamespace(
     elevator_low=(-25.0,25.0),
     tail_c_4_sweep=(-10.0,45.0),
     tail_taper_ratio=(0.1,1.0),
-    tail_b=(0.1,10.0),
+    tail_b=(0.1,5.0),
 )
 
 

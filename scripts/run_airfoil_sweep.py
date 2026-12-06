@@ -59,7 +59,7 @@ stol_base = SimpleNamespace(
     # Drag Adjustment Factors
     CD_fudge=0.05,
     S_fudge=13.75,
-    
+
     # Mass
     airplane_mass=530.0, 
     x_cg=0.0, 
@@ -87,7 +87,7 @@ problem_options = SimpleNamespace(
     rho_cruise=1.13786, 
     mu_cruise=1.78723e-5, 
     T_cruise=283.197,
-    V_cruise=60.0,         # [m/s] cruise speed (setting)
+    V_cruise=47.0,         # [m/s] cruise speed (setting)
     min_range=740e3, 
     min_cruise_static_margin=0.05,
     min_lowspeed_static_margin=0.05,
