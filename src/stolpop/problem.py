@@ -32,7 +32,7 @@ from stolpop.methods.mass_raymer import MassProperties
 from stolpop.methods.AeroCondition import AeroCondition, GEOMETRY_INPUTS
 from stolpop.methods.range import Range
 from stolpop.methods.field_performance import FieldPerformance
-from stolpop.utilities.plotting import plot_planforms, plot_geometry_3d, plot_sectional_cl, plot_cg, plot_incidence
+from stolpop.utilities.plotting import plot_planforms, plot_geometry_3d, plot_sectional_cl, plot_cg, plot_incidence, plot_convergence
 
 
 import matplotlib.pyplot as plt
@@ -202,11 +202,22 @@ class stolProblem():
         model.add_subsystem(
             "cruise",
             AeroCondition(ovl=OVLSolver(geo_file=stol_options.geo_file), condition="cruise",
-                          elevator_mode="input",
+                          elevator_mode="input", alpha_mode="input",
                           airfoil_wing=af_wing, airfoil_tail=af_tail, nf_options=nf_options,
                           rho=rho_cruise, mu=mu_cruise, T=T_cruise, fuselage=fuselage),
-            promotes_inputs=aero_promotes([("V", "V_cruise"), "weight", ("elevator", "elevator_cruise")]),
+            promotes_inputs=aero_promotes([("V", "V_cruise"), ("alpha", "alpha_cruise"),
+                                           ("elevator", "elevator_cruise")]),
         )
+
+        # Level flight in cruise: L / W (constrained to 1). Normalized by the weight
+        # so the constraint is O(1) whatever the airplane weighs.
+        model.add_subsystem("cruise_lift",
+                            om.ExecComp(f"lift_ratio = 0.5*{rho_cruise}*V_cruise**2*area*CL / weight",
+                                        V_cruise={"units": "m/s"}, area={"units": "m**2"},
+                                        weight={"units": "N"}),
+                            promotes_inputs=["V_cruise", "area", "weight"],
+                            promotes_outputs=["lift_ratio"])
+        model.connect("cruise.CL", "cruise_lift.CL")
 
         # Low speed aerodynamics
         model.add_subsystem(
@@ -304,7 +315,8 @@ class stolProblem():
         model.set_input_defaults("tail_z_root", val=tail["zles"][0], units="m")
 
         # Flight conditions and controls
-        model.set_input_defaults("V_cruise", val=60.0, units="m/s")
+        model.set_input_defaults("V_cruise", val=problem_options.V_cruise, units="m/s")  # setting, not a design variable
+        model.set_input_defaults("alpha_cruise", val=-1.0, units="deg")  # baseline is level at ~-1.2 deg at 60 m/s
         model.set_input_defaults("alpha_low", val=5.0, units="deg")
         model.set_input_defaults("delta_flap", val=30.0, units="deg")
         model.set_input_defaults("flaphinge_x", val=0.75)
@@ -318,7 +330,7 @@ class stolProblem():
         # ------------------------------------------------------------------ #
 
         # Flight conditions
-        model.add_design_var("V_cruise", lower=problem_options.V_cruise[0], upper=problem_options.V_cruise[1], units="m/s", ref=60.0)
+        model.add_design_var("alpha_cruise", lower=problem_options.alpha_cruise[0], upper=problem_options.alpha_cruise[1], units="deg", ref=10.0)
         model.add_design_var("alpha_low", lower=problem_options.alpha_low[0], upper=problem_options.alpha_low[1], units="deg", ref=10.0)
 
         # Wing
@@ -356,6 +368,9 @@ class stolProblem():
         # Mission
         model.add_constraint("range", lower=problem_options.min_range, ref=740e3)
         model.add_constraint("wing_loading", lower = problem_options.min_wing_loading, ref = 50)
+
+        # Level flight in cruise: L = W (alpha_cruise is the design variable that trims it)
+        model.add_constraint("lift_ratio", equals=1.0)
         # Stall at the low speed condition (method of critical sections)
         model.add_constraint("lowspeed.stall_wing.margin_max", upper=0.0)
         model.add_constraint("lowspeed.stall_tail.margin_max", upper=0.0)
@@ -446,9 +461,13 @@ class stolProblem():
         prob.driver.recording_options["record_objectives"] = True
         prob.driver.recording_options["record_constraints"] = True
         prob.driver.recording_options["record_desvars"] = True
+        # Gradients mark the major iterations for the convergence plot
+        prob.driver.recording_options["record_derivatives"] = True
 
         prob.setup(mode="fwd")
         self.prob = prob
+        # OpenMDAO writes the recorder file into the problem's output folder
+        self.recorder_file = Path(prob.get_outputs_dir()) / recorder_file
 
         # Turn on the Tecplot snapshots of both conditions (options are read at run time).
         # Files are prefixed with the condition name, so they can share one folder.
@@ -497,6 +516,8 @@ class stolProblem():
             geometry_3d.png     3D view of the final geometry
             sectional_cl.png    spanwise strip cl, cruise and low speed, with cl_max
             cg.png              top view with the CG, neutral point and component CGs
+            convergence.png     objective and constraint violation vs major iteration
+                                (only after optimize(), which writes the recorder file)
         """
 
         p = self.prob
@@ -511,7 +532,7 @@ class stolProblem():
                                 "wing_mass", "wing_x_cg", "tail_mass", "tail_x_cg", "wing_tail_gap",
                                 "length_root_te", "length_tip_te",
                                 "tail_root_chord", "tail_arm", "wing_mac", "tail_area",
-                                "cruise.CL", "cruise.CD", "cruise.alpha_trim", "cruise.elevator", "cruise.Cm",
+                                "V_cruise", "lift_ratio", "cruise.CL", "cruise.CD", "cruise.alpha_trim", "cruise.elevator", "cruise.Cm",
                                 "cruise.static_margin", "lowspeed.CL", "lowspeed.CD",
                                 "lowspeed.alpha_trim", "lowspeed.elevator", "lowspeed.Cm", "lowspeed.V",
                                 "lowspeed.V_stall", "lowspeed.stall_wing.margin_max"]}
@@ -560,6 +581,11 @@ class stolProblem():
                             "tail": (p.get_val("tail_x_cg")[0], p.get_val("tail_mass")[0]),
                             "fuselage + engine": (self.airplane_x_cg, None)},
                 filename=out / "cg.png")
+
+        # Convergence history (needs the recorder file of optimize())
+        recorder_file = getattr(self, "recorder_file", None)
+        if recorder_file is not None and Path(recorder_file).exists():
+            plot_convergence(recorder_file, filename=out / "convergence.png")
 
         print(f"Saved design.json, final_cruise.avl and the plots to {out.resolve()}")
 

@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]  # repo root (one level above scripts
 sys.path.insert(0, str(ROOT / "src"))
 
 from stolpop.problem import stolProblem
-
+from stolpop.utilities.plotting import plot_convergence
 
 # NOTE: Going to try NACA 4412, 4415 and 2412 AF's to See Differences
 # STOL airplane options
@@ -67,13 +67,14 @@ problem_options = SimpleNamespace(
     T_cruise=283.197,     # [K]
 
     # Modifiable constraints
+    V_cruise=60.0,         # [m/s] cruise speed (setting)
     min_range=740e3,      # [m]
     min_cruise_static_margin=0.05,
     min_wing_loading = 30, # kg/m**2
     max_length=6.0,       # [m] wing root LE to tail TE
 
     # Design variable bounds
-    V_cruise=(30,200), # [m/s]
+    alpha_cruise=(-10.0, 15.0), # [deg]
     alpha_low=(-30, 30),
     c_4_sweep=(-60,60),
     taper_ratio=(0.1,1.0),
@@ -110,3 +111,6 @@ problem.save_results(output_directory=ROOT / "scripts" / "results")
 
 # Print
 problem.print_summary()
+
+# Plot convergence history
+plot_convergence("run_out/opt_history.sql", "convergence.pdf")

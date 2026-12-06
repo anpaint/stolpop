@@ -81,12 +81,13 @@ problem_options = SimpleNamespace(
     rho_cruise=1.13786, 
     mu_cruise=1.78723e-5, 
     T_cruise=283.197,
+    V_cruise=60.0,         # [m/s] cruise speed (setting)
     min_range=740e3, 
     min_cruise_static_margin=0.05,
     min_wing_loading = 48, # kg/m**2
     max_length=6.0,       # [m] wing root LE to tail TE
 
-    V_cruise=(30, 200), 
+    alpha_cruise=(-10.0, 15.0), # [deg]
     alpha_low=(-30, 30), 
     c_4_sweep=(0.0, 60),
     taper_ratio=(0.1, 1.0), 

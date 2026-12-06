@@ -1,7 +1,9 @@
 """
 AeroCondition: all the aerodynamics of one flight condition in one group.
 
-    cruise:    SolveOVL (trim to CL = W/qS) -> profile drag (wing, tail) -> drag build-up
+    cruise:    SolveOVL (alpha_mode="CL": alpha solved for CL = W/qS;
+               alpha_mode="input": alpha given, L = W left to the optimizer)
+               -> profile drag (wing, tail) -> drag build-up
 
     lowspeed:  SolveOVL (alpha given, flap down) -> LiftoffSpeed (V from CL)
                -> stall margins (wing, tail) -> profile drag (wing, tail) -> drag build-up
@@ -11,7 +13,8 @@ Promoted names inside the group
 Inputs : wing_xles, wing_yles, wing_zles, wing_chords, wing_aincs,
          tail_xles, tail_yles, tail_zles, tail_chords,
          Sref, span, x_cg, weight, flaphinge_x, elevatorhinge_x,
-         V (cruise only), alpha and delta_flap (lowspeed only)
+         V (cruise only), alpha (lowspeed, or cruise with alpha_mode="input"),
+         delta_flap (lowspeed only); weight is not used by cruise with alpha_mode="input"
          elevator (only with elevator_mode="input")
 Outputs: CL, CDi, e, alpha_trim, Cm, static_margin, CD0, CD,
          elevator (only with elevator_mode="trim"),
@@ -43,6 +46,8 @@ class AeroCondition(om.Group):
         self.options.declare("condition", values=["cruise", "lowspeed"])
         self.options.declare("elevator_mode", values=["trim", "input"], default="trim",
                              desc="trim: AVL trims Cm = 0 with the elevator; input: elevator is a group input")
+        self.options.declare("alpha_mode", values=["CL", "input"], default="CL",
+                             desc="Cruise only. CL: AVL solves alpha for CL = W/qS; input: alpha is a group input")
 
         self.options.declare("airfoil_wing", types=asb.Airfoil, recordable=False)
         self.options.declare("airfoil_tail", types=asb.Airfoil, recordable=False)
@@ -73,7 +78,7 @@ class AeroCondition(om.Group):
         if lowspeed:
             condition_inputs = ["alpha", "delta_flap"]
         else:
-            condition_inputs = ["V", "weight"]
+            condition_inputs = ["V", "weight" if opt["alpha_mode"] == "CL" else "alpha"]
 
         # The elevator deflection is either an OptVL output (trim) or an input of
         # the group (design variable). Either way it is called "elevator" in the
@@ -88,6 +93,7 @@ class AeroCondition(om.Group):
         self.add_subsystem(
             "ovl",
             SolveOVL(ovl=ovl, condition=opt["condition"], elevator_mode=opt["elevator_mode"],
+                     alpha_mode=opt["alpha_mode"],
                      rho=opt["rho"], T=opt["T"],
                      wing_name=opt["wing_name"], tail_name=opt["tail_name"],
                      flap_name=opt["flap_name"], elevator_name=opt["elevator_name"]),

@@ -3,8 +3,11 @@ SolveOVL: runs one trimmed OptVL (AVL) analysis for one flight condition.
 
 Two flight conditions are supported (option "condition"):
 
-    "cruise"   : alpha is solved so that CL = W / (q * Sref)    (level flight)
-                 flap is retracted (0 deg)
+    "cruise"   : flap is retracted (0 deg), V is an input (sets q and Mach) and
+                 alpha comes from option "alpha_mode":
+                   "CL"    : AVL solves alpha so that CL = W / (q * Sref) (level flight)
+                   "input" : alpha is an input (a design variable); level flight
+                             L = W is then a constraint on the optimizer
 
     "lowspeed" : alpha is a design variable (input "alpha")
                  flap is deployed to the input "delta_flap"
@@ -79,6 +82,8 @@ class SolveOVL(om.ExplicitComponent):
         self.options.declare("condition", values=["cruise", "lowspeed"])
         self.options.declare("elevator_mode", values=["trim", "input"], default="trim",
                              desc="trim: AVL solves the elevator for Cm = 0; input: elevator is an input")
+        self.options.declare("alpha_mode", values=["CL", "input"], default="CL",
+                             desc="Cruise only. CL: AVL solves alpha for CL = W/qS; input: alpha is an input")
 
         # Names exactly as written in the .avl file
         self.options.declare("wing_name", types=str, default="Wing")
@@ -147,7 +152,10 @@ class SolveOVL(om.ExplicitComponent):
         # --- Inputs: flight condition --- #
         if condition == "cruise":
             self.add_input("V", val=50.0, units="m/s", desc="Cruise velocity")
-            self.add_input("weight", val=1000.0, units="N", desc="Aircraft weight")
+            if self.options["alpha_mode"] == "CL":
+                self.add_input("weight", val=1000.0, units="N", desc="Aircraft weight")
+            else:
+                self.add_input("alpha", val=2.0, units="deg", desc="Cruise angle of attack")
         else:
             self.add_input("alpha", val=5.0, units="deg", desc="Low speed angle of attack")
             self.add_input("delta_flap", val=0.0, units="deg", desc="Flap deflection")
@@ -234,16 +242,20 @@ class SolveOVL(om.ExplicitComponent):
 
         if opt["condition"] == "cruise":
             V = float(inputs["V"][0])
-            weight = float(inputs["weight"][0])
-            Sref = float(inputs["Sref"][0])
-
             mach = V / np.sqrt(opt["gamma"] * opt["R"] * opt["T"])
-            CL_required = weight / (0.5 * opt["rho"] * V**2 * Sref)
-
-            self._target = ("CL", CL_required)                  # checked after the run
             ovl.set_parameter("Mach", mach)
-            ovl.set_constraint("alpha", "CL", CL_required)       # alpha -> level flight
-            ovl.set_control_deflection(opt["flap_name"], 0.0)    # flap retracted
+
+            if opt["alpha_mode"] == "CL":
+                weight = float(inputs["weight"][0])
+                Sref = float(inputs["Sref"][0])
+                CL_required = weight / (0.5 * opt["rho"] * V**2 * Sref)
+                self._target = ("CL", CL_required)                  # checked after the run
+                ovl.set_constraint("alpha", "CL", CL_required)       # alpha -> level flight
+            else:
+                alpha = float(inputs["alpha"][0])
+                self._target = ("alpha", alpha)                      # checked after the run
+                ovl.set_constraint("alpha", "alpha", alpha)          # alpha fixed (L = W is a constraint)
+            ovl.set_control_deflection(opt["flap_name"], 0.0)        # flap retracted
         else:
             self._target = ("alpha", float(inputs["alpha"][0]))  # checked after the run
             ovl.set_parameter("Mach", opt["mach_lowspeed"])

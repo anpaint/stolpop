@@ -271,3 +271,101 @@ def plot_incidence(ovls, labels, colors, filename, surfaces=("Wing", "Tail")):
     fig.tight_layout()
     fig.savefig(filename, dpi=200)
     plt.close(fig)
+
+def convergence_history(recorder_file):
+    """
+    Objective and constraint violation of every major iteration, from the driver recorder.
+
+    A major iteration is a point where the optimizer asked for gradients. The driver
+    must record derivatives (recording_options["record_derivatives"] = True); OpenMDAO
+    stores the gradient of the point of driver case k under case k+1, so the major
+    iterates are the cases just before the ones that carry derivatives. The last
+    driver case (the final design) is always included. Without recorded derivatives
+    every function evaluation (line-search points included) is returned instead.
+
+    Returns:
+        dict with
+            "major"     : True if these are major iterations, False if all evaluations
+            "objective" : {name: array of unscaled objective values}
+            "violation" : array, largest constraint violation (driver-scaled units, 0 = feasible)
+            "f_all"     : unscaled objective of every function evaluation
+    """
+    import openmdao.api as om
+
+    reader = om.CaseReader(str(recorder_file))
+    case_ids = reader.list_cases("driver", recurse=False, out_stream=None)
+    cases = [reader.get_case(cid) for cid in case_ids]
+
+    # Major iterates: the case before every case that carries derivatives, plus the last
+    has_derivs = [c.derivatives is not None for c in cases]
+    major = any(has_derivs)
+    if major:
+        idx = sorted({k - 1 for k, d in enumerate(has_derivs) if d and k > 0} | {len(cases) - 1})
+    else:
+        idx = list(range(len(cases)))
+
+    # Constraint bounds, stored in driver-scaled units and keyed by source name
+    bounds = {}
+    for meta in reader.problem_metadata["responses"].values():
+        if meta["type"] == "con":
+            bounds[meta["name"]] = (meta["lower"], meta["upper"], meta["equals"])
+
+    def violation(case):
+        worst = 0.0
+        for name, value in case.get_constraints(scaled=True).items():
+            lower, upper, equals = bounds.get(name, (None, None, None))
+            value = np.atleast_1d(value)
+            if equals is not None:
+                worst = max(worst, np.max(np.abs(value - equals)))
+            if lower is not None and lower > -1e29:
+                worst = max(worst, np.max(lower - value))
+            if upper is not None and upper < 1e29:
+                worst = max(worst, np.max(value - upper))
+        return worst
+
+    obj_names = list(cases[0].get_objectives(scaled=False).keys())
+    return {
+        "major": major,
+        "objective": {n: np.array([cases[i].get_objectives(scaled=False)[n][0] for i in idx])
+                      for n in obj_names},
+        "violation": np.array([violation(cases[i]) for i in idx]),
+        "f_all": np.array([c.get_objectives(scaled=False)[obj_names[0]][0] for c in cases]),
+    }
+
+
+def plot_convergence(recorder_file, filename):
+    """
+    Convergence history: objective (top) and largest constraint violation (bottom)
+    vs major iteration, read from the driver's SqliteRecorder file.
+
+    Args:
+        recorder_file: the driver's .sql file
+        filename:      image file to write
+    """
+    h = convergence_history(recorder_file)
+    xlabel = "Major iteration" if h["major"] else "Function evaluation"
+
+    fig, (ax_obj, ax_con) = plt.subplots(2, 1, figsize=(8, 7), sharex=True)
+
+    for name, values in h["objective"].items():
+        it = np.arange(len(values))
+        ax_obj.plot(it, values, "o-", color="tab:blue", ms=4, label=name)
+        ax_obj.annotate(f"{values[-1]:.4g}", (it[-1], values[-1]),
+                        textcoords="offset points", xytext=(5, 5), fontsize=9)
+    ax_obj.set_ylabel("Objective")
+    ax_obj.set_title("Optimization convergence history")
+    ax_obj.grid(alpha=0.3)
+    ax_obj.legend()
+
+    # Log axis: show exact feasibility (0) at a floor value
+    floor = 1e-10
+    ax_con.semilogy(np.arange(len(h["violation"])), np.maximum(h["violation"], floor),
+                    "o-", color="tab:red", ms=4)
+    ax_con.set_ylabel("Max constraint violation\n(scaled)")
+    ax_con.set_xlabel(xlabel)
+    ax_con.grid(alpha=0.3, which="both")
+    ax_con.xaxis.get_major_locator().set_params(integer=True)
+
+    fig.tight_layout()
+    fig.savefig(filename, dpi=200)
+    plt.close(fig)
