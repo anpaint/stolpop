@@ -19,6 +19,7 @@ optimum the low speed CL is the trimmed CLmax.
 """
 
 import json
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -32,11 +33,15 @@ from stolpop.methods.mass_raymer import MassProperties
 from stolpop.methods.AeroCondition import AeroCondition, GEOMETRY_INPUTS
 from stolpop.methods.range import Range
 from stolpop.methods.field_performance import FieldPerformance
+from stolpop.utilities.avl_airfoils import geo_file_with_airfoils
 from stolpop.utilities.plotting import plot_planforms, plot_geometry_3d, plot_sectional_cl, plot_cg, plot_incidence, plot_convergence
 
 
 import matplotlib.pyplot as plt
 
+
+# Default results folder (repo/scripts/results): the .avl copy with the chosen airfoils goes here
+RESULTS_DIR = Path(__file__).resolve().parents[2] / "scripts" / "results"
 
 # Inputs of AeroCondition that get a different name at the model level
 AERO_ALIASES = {"wing_aincs": "aincs", "Sref": "area"}
@@ -101,8 +106,16 @@ class stolProblem():
         # Horizontal tail volume coefficient
         c_HT = stol_options.c_HT
 
+        # .avl file with the chosen airfoils: OptVL only knows the airfoils written in
+        # the geometry file, so a temporary copy uses af_wing / af_tail on every
+        # section, to match the airfoils NeuralFoil analyzes. Written to scripts/results
+        # (save_results also copies it to its output folder)
+        geo_file = geo_file_with_airfoils(stol_options.geo_file, {"Wing": af_wing, "Tail": af_tail},
+                                          out_dir=RESULTS_DIR)
+        self.geo_file = geo_file
+
         # Baseline geometry from the .avl file
-        baseline_ovl = OVLSolver(geo_file=stol_options.geo_file)
+        baseline_ovl = OVLSolver(geo_file=geo_file)
         geom = baseline_ovl.get_surface_params()
         self.baseline_ovl = baseline_ovl  # kept for the baseline-vs-final plots
         self.airplane_x_cg = airplane_x_cg  # kept for the CG plot
@@ -201,7 +214,7 @@ class stolProblem():
         # Cruise aerodynamics
         model.add_subsystem(
             "cruise",
-            AeroCondition(ovl=OVLSolver(geo_file=stol_options.geo_file), condition="cruise",
+            AeroCondition(ovl=OVLSolver(geo_file=geo_file), condition="cruise",
                           elevator_mode="input", alpha_mode="input",
                           airfoil_wing=af_wing, airfoil_tail=af_tail, nf_options=nf_options,
                           rho=rho_cruise, mu=mu_cruise, T=T_cruise, fuselage=fuselage, CD_fudge = stol_options.CD_fudge, S_fudge = stol_options.S_fudge),
@@ -221,7 +234,7 @@ class stolProblem():
         # Low speed aerodynamics
         model.add_subsystem(
             "lowspeed",
-            AeroCondition(ovl=OVLSolver(geo_file=stol_options.geo_file), condition="lowspeed",
+            AeroCondition(ovl=OVLSolver(geo_file=geo_file), condition="lowspeed",
                           elevator_mode="input",
                           airfoil_wing=af_wing, airfoil_tail=af_tail, nf_options=nf_options,
                           rho=rho_low, mu=mu_low, T=T_low, fuselage=fuselage, k_stall=1.1, CD_fudge = stol_options.CD_fudge, S_fudge = stol_options.S_fudge),
@@ -542,6 +555,10 @@ class stolProblem():
         # --- Final geometry (the cruise OptVL object holds the current design) --- #
         final_ovl = p.model.cruise.ovl.options["ovl"]
         final_ovl.write_geom_file(str(out / "final_cruise.avl"))
+        # .avl file OptVL loaded (baseline planform with the chosen airfoils): OptVL's
+        # write_geom_file does not write airfoils, this file has them
+        if Path(self.geo_file).resolve().parent != out.resolve():
+            shutil.copy(self.geo_file, out)
 
         # --- Plots --- #
         x_cg = p.get_val("x_cg")[0]

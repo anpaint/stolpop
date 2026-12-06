@@ -75,12 +75,12 @@ problem_options = SimpleNamespace(
     min_range = 500e3,      # [m]
     min_cruise_static_margin=0.05,
     min_lowspeed_static_margin=0.05,
-    min_wing_loading = 50, # kg/m**2
+    min_wing_loading = 47, # kg/m**2
     max_length=6.0,       # [m] wing root LE to tail TE
 
     # Design variable bounds
     alpha_cruise=(-10.0, 15.0), # [deg]
-    alpha_low=(-30, 30),
+    alpha_low=(-60.0, 60.0),
     c_4_sweep=(0,60),
     taper_ratio=(0.1,1.0),
     root_chord=(0.1, 3.0),
@@ -110,10 +110,10 @@ solver_options = SimpleNamespace(
 problem = stolProblem(problem_options, stol_options, solver_options)
 
 # Optimize
-problem.optimize(optimizer="SLSQP", tolerance=1e-4, tecplot_dir=ROOT / "scripts" / "results" / "tecplot_iterations")
+problem.optimize(optimizer="SLSQP", tolerance=1e-4, tecplot_dir=ROOT / "scripts" / "run_results" / "run_tecplot_iterations")
 
 # Save results
-problem.save_results(output_directory=ROOT / "scripts" / "results")
+problem.save_results(output_directory=ROOT / "scripts" / "run_results")
 
 # Print
 problem.print_summary()
