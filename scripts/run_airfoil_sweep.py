@@ -84,6 +84,7 @@ problem_options = SimpleNamespace(
     V_cruise=60.0,         # [m/s] cruise speed (setting)
     min_range=740e3, 
     min_cruise_static_margin=0.05,
+    min_lowspeed_static_margin=0.05,
     min_wing_loading = 48, # kg/m**2
     max_length=6.0,       # [m] wing root LE to tail TE
 

@@ -385,6 +385,7 @@ class stolProblem():
 
         # Statically stable
         model.add_constraint("cruise.static_margin", lower=problem_options.min_cruise_static_margin)
+        model.add_constraint("lowspeed.static_margin", lower=problem_options.min_lowspeed_static_margin)
 
         # Twist can only decrease outboard
         model.add_constraint("diff_vec", upper=0.0, linear=True)
@@ -534,7 +535,7 @@ class stolProblem():
                                 "tail_root_chord", "tail_arm", "wing_mac", "tail_area",
                                 "V_cruise", "lift_ratio", "cruise.CL", "cruise.CD", "cruise.alpha_trim", "cruise.elevator", "cruise.Cm",
                                 "cruise.static_margin", "lowspeed.CL", "lowspeed.CD",
-                                "lowspeed.alpha_trim", "lowspeed.elevator", "lowspeed.Cm", "lowspeed.V",
+                                "lowspeed.alpha_trim", "lowspeed.elevator", "lowspeed.Cm", "lowspeed.static_margin", "lowspeed.V",
                                 "lowspeed.V_stall", "lowspeed.stall_wing.margin_max"]}
         with open(out / "design.json", "w") as fid:
             json.dump({"design_vars": design_vars, "outputs": outputs}, fid, indent=2)
@@ -613,9 +614,10 @@ class stolProblem():
         print("  Cruise:   V = {:6.2f} m/s  CL = {:.4f}  CD = {:.5f}  alpha = {:6.2f} deg  elev = {:6.2f} deg  SM = {:.3f}".format(
             val("V_cruise")[0], val("cruise.CL")[0], val("cruise.CD")[0],
             val("cruise.alpha_trim")[0], val("cruise.elevator")[0], val("cruise.static_margin")[0]))
-        print("  Lowspeed: V = {:6.2f} m/s  CL = {:.4f}  CD = {:.5f}  alpha = {:6.2f} deg  elev = {:6.2f} deg  flap = {:5.1f} deg".format(
+        print("  Lowspeed: V = {:6.2f} m/s  CL = {:.4f}  CD = {:.5f}  alpha = {:6.2f} deg  elev = {:6.2f} deg  flap = {:5.1f} deg  SM = {:.3f}".format(
             val("lowspeed.V")[0], val("lowspeed.CL")[0], val("lowspeed.CD")[0],
-            val("lowspeed.alpha_trim")[0], val("lowspeed.elevator")[0], val("delta_flap")[0]))
+            val("lowspeed.alpha_trim")[0], val("lowspeed.elevator")[0], val("delta_flap")[0],
+            val("lowspeed.static_margin")[0]))
         print("  Cm about the CG: cruise = {:+.2e}   low speed = {:+.2e}".format(
             val("cruise.Cm")[0], val("lowspeed.Cm")[0]))
         print("  Max wing stall margin (cl - cl_max) = {:+.4f}".format(val("lowspeed.stall_wing.margin_max").max()))

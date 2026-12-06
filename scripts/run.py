@@ -70,6 +70,7 @@ problem_options = SimpleNamespace(
     V_cruise=60.0,         # [m/s] cruise speed (setting)
     min_range=740e3,      # [m]
     min_cruise_static_margin=0.05,
+    min_lowspeed_static_margin=0.05,
     min_wing_loading = 30, # kg/m**2
     max_length=6.0,       # [m] wing root LE to tail TE
 
@@ -85,7 +86,7 @@ problem_options = SimpleNamespace(
     tail_x_root=(-6.0,6.0),
     delta_flap=(-10.0,45.0),
     flaphinge_x=(0.40,0.95),
-    elevatorhinge_x=(0.1,0.75),
+    elevatorhinge_x=(0.1,0.95),
     elevator_cruise=(-25.0,25.0),
     elevator_low=(-25.0,25.0),
     tail_c_4_sweep=(-45.0,45.0),
