@@ -29,8 +29,8 @@ stol_options = SimpleNamespace(
 
     # Fuselage (Kitfox Series 7 STi specs)
     l_fuselage=6.0,    # [m]
-    Amax_fuselage=(1.0922**2)*np.pi, # [m^2]
-    Swet_fuselage=np.pi*1.0922*(1.0922+np.sqrt(6.0**2 + 1.0922**2)), # assume like a cone [m^2]
+    Amax_fuselage=((1.0922/2)**2)*np.pi, # [m^2]
+    Swet_fuselage=np.pi*(1.0922/2)*((1.0922/2)+np.sqrt(6.0**2 + (1.0922/2)**2)), # assume like a cone [m^2]
     wing_height=1.73,  # [m]
 
     # Mass
@@ -47,7 +47,7 @@ stol_options = SimpleNamespace(
     # Engine
     thrust= 2800,# [N] 3558.0 is an estimated max thrust value from continental
     propeller_efficiency=0.75,
-    sfc=0.32,
+    sfc=0.32 * 1.689659e-7, # NOTE: Keep 1e-7 value for sfc
 
     # Ground
     mu_roll=0.05,
@@ -69,6 +69,8 @@ problem_options = SimpleNamespace(
     # Modifiable constraints
     min_range=740e3,      # [m]
     min_cruise_static_margin=0.05,
+    min_wing_loading = 30, # kg/m**2
+    max_length=6.0,       # [m] wing root LE to tail TE
 
     # Design variable bounds
     V_cruise=(30,200), # [m/s]

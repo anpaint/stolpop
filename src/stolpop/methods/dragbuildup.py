@@ -1,33 +1,3 @@
-"""
-Drag build-up subsystems.
-
-SurfaceProfileDrag
-    Profile drag of one lifting surface (both halves). Each strip's section
-    cd is read from its NeuralFoil drag polar at the strip cl from OptVL:
-
-      1. NeuralFoil polar (cl, cd) over a fixed alpha grid at the strip's Re
-      2. keep the attached-flow branch, from the first negative stall to
-         the first positive stall (walking out from alpha = 0), where cl
-         increases with alpha
-      3. PCHIP interpolant cd(cl) through that branch, evaluated at the OptVL cl
-
-        CDp_surface = 2 * sum( cd_i * area_i ) / Sref
-
-    The factor 2 accounts for the mirrored (YDUPLICATE) half of the surface.
-    PCHIP does not overshoot between polar points (so cd stays positive) and
-    is continuously differentiable in cl, so dcd/dcl comes analytically from
-    the interpolant. If a strip's cl is past
-    stall (the stall constraint is violated during the optimization), it is
-    clamped to the end of the branch.
-
-DragBuildup
-    Adds the fuselage (Raymer flat-plate skin friction with a form factor),
-    a leakage and protuberance fraction, and the induced drag from OptVL:
-
-        CD0 = (1 + leak_frac) * (CDp_wing + CDp_tail + CDp_fus)
-        CD  = CD0 + CDi
-"""
-
 import numpy as np
 import openmdao.api as om
 import aerosandbox as asb
@@ -101,6 +71,7 @@ class SurfaceProfileDrag(om.ExplicitComponent):
         self.options.declare("fd_deflection", types=float, default=1e-3)
         self.options.declare("fd_hinge", types=float, default=1e-4)
 
+
     def setup(self):
         n = len(self.options["deflected"])
 
@@ -120,7 +91,7 @@ class SurfaceProfileDrag(om.ExplicitComponent):
         self.declare_partials("cd", ["V", "deflection", "hinge_x"])
         self.declare_partials("CDp", "*")
 
-    # ------------------------------------------------------------------ #
+
     def _section_cd(self, cl, Re, deflection, hinge_x):
         """
         Section cd (and dcd/dcl) of every strip at its own cl and Re.
@@ -161,7 +132,7 @@ class SurfaceProfileDrag(om.ExplicitComponent):
     def _reynolds(self, inputs):
         return self.options["rho"] * inputs["V"][0] * inputs["chord"] / self.options["mu"]
 
-    # ------------------------------------------------------------------ #
+
     def compute(self, inputs, outputs):
         Re = self._reynolds(inputs)
         cd, _ = self._section_cd(inputs["cl"], Re, inputs["deflection"][0], inputs["hinge_x"][0])
@@ -169,7 +140,11 @@ class SurfaceProfileDrag(om.ExplicitComponent):
         outputs["cd"] = cd
         outputs["CDp"] = 2.0 * np.sum(cd * inputs["area"]) / inputs["Sref"][0]
 
+
     def compute_partials(self, inputs, partials):
+        """
+        Compute partial derivatives
+        """
         opt = self.options
         cl = inputs["cl"]
         chord = inputs["chord"]
@@ -178,14 +153,12 @@ class SurfaceProfileDrag(om.ExplicitComponent):
         deflection = inputs["deflection"][0]
         hinge_x = inputs["hinge_x"][0]
         Sref = inputs["Sref"][0]
-
         Re = self._reynolds(inputs)
 
         # dcd/dcl comes from the PCHIP interpolant itself
         cd, dcd_dcl = self._section_cd(cl, Re, deflection, hinge_x)
 
         # The polar's dependence on Re, deflection and hinge: finite differences
-        # (strips are independent -> all strips perturbed at once)
         dRe = opt["fd_rel_Re"] * Re
         dcd_dRe = (self._section_cd(cl, Re + dRe, deflection, hinge_x)[0] - cd) / dRe
         dcd_dchord = dcd_dRe * Re / chord   # Re = rho V c / mu
@@ -220,14 +193,18 @@ class DragBuildup(om.ExplicitComponent):
     """
 
     def initialize(self):
-        # Atmosphere for this condition
+        """
+        Initialize variables for the subsystem
+        """
+
+        # Atmospheric conditions
         self.options.declare("rho", types=float, default=1.225, desc="Air density [kg/m^3]")
         self.options.declare("mu", types=float, default=1.81206e-5, desc="Dynamic viscosity [Pa s]")
         self.options.declare("T", types=float, default=288.15, desc="Air temperature [K]")
         self.options.declare("gamma", types=float, default=1.4, desc="Ratio of specific heats")
         self.options.declare("R", types=float, default=287.0, desc="Gas constant [J/(kg K)]")
 
-        # Fuselage (fixed geometry)
+        # Fuselage
         self.options.declare("l_fus", types=float, default=1.0, desc="Fuselage length [m]")
         self.options.declare("Amax_fus", types=float, default=1.0, desc="Fuselage max cross-section area [m^2]")
         self.options.declare("Swet_fus", types=float, default=1.0, desc="Fuselage wetted area [m^2]")
@@ -235,7 +212,13 @@ class DragBuildup(om.ExplicitComponent):
 
         self.options.declare("leak_frac", types=float, default=0.10, desc="Leakage and protuberance fraction")
 
+
     def setup(self):
+        """
+        Setup the subsystem for the model
+        """
+
+        # Define inputs
         self.add_input("CDi", desc="Induced drag coefficient (OptVL)")
         self.add_input("CDp_wing", desc="Wing profile drag coefficient")
         self.add_input("CDp_tail", desc="Tail profile drag coefficient")
@@ -246,10 +229,14 @@ class DragBuildup(om.ExplicitComponent):
         self.add_output("CD0", desc="Total parasite (zero-lift) drag coefficient")
         self.add_output("CD", desc="Total drag coefficient")
 
-        # Simple closed-form math: complex step is exact and easy
+        # Complex step partials
         self.declare_partials("*", "*", method="cs")
 
     def compute(self, inputs, outputs):
+        """
+        Compute drag build-up
+        """
+
         opt = self.options
         V = inputs["V"][0]
         Sref = inputs["Sref"][0]
@@ -268,5 +255,5 @@ class DragBuildup(om.ExplicitComponent):
         CD0 = (1.0 + opt["leak_frac"]) * (inputs["CDp_wing"] + inputs["CDp_tail"] + CDp_fus)
 
         outputs["CDp_fus"] = CDp_fus
-        outputs["CD0"] = CD0
+        outputs["CD0"] = CD0 + 0.1
         outputs["CD"] = CD0 + inputs["CDi"]

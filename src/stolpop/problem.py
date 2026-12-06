@@ -222,7 +222,7 @@ class stolProblem():
         # Range
         model.add_subsystem(
             "range_calc",
-            Range(prop_eff=stol_options.propeller_efficiency, sfc=stol_options.sfc * 1.689659e-7, fuel_mass=stol_options.m_fw),
+            Range(prop_eff=stol_options.propeller_efficiency, sfc=stol_options.sfc, fuel_mass=stol_options.m_fw),
             promotes_inputs=["weight"],
             promotes_outputs=["range", "LD"],
         )
@@ -246,12 +246,36 @@ class stolProblem():
                             promotes_inputs=[("input_vec", "aincs")],
                             promotes_outputs=["diff_vec"])
 
+        # Tail behind wing
         model.add_subsystem("wing_tail_gap",
                             om.ExecComp("gap = tail_x_root - wing_x_root - root_chord",
                                         gap={"units": "m"}, tail_x_root={"units": "m"},
                                         wing_x_root={"units": "m"}, root_chord={"units": "m"}),
                             promotes_inputs=["tail_x_root", "wing_x_root", "root_chord"],
                             promotes_outputs=[("gap", "wing_tail_gap")])
+
+        # Bounding box
+        model.add_subsystem("overall_length",
+                            om.ExecComp(["length_root_te = tail_x_root + tail_root_chord - wing_x_root",
+                                         "length_tip_te = tail_x_root + 0.25*tail_root_chord"
+                                         " + tan(tail_c_4_sweep)*tail_b/2"
+                                         " + 0.75*tail_taper_ratio*tail_root_chord - wing_x_root"],
+                                        length_root_te={"units": "m"}, length_tip_te={"units": "m"},
+                                        tail_x_root={"units": "m"}, wing_x_root={"units": "m"},
+                                        tail_root_chord={"units": "m"}, tail_b={"units": "m"},
+                                        tail_c_4_sweep={"units": "rad"}),
+                            promotes_inputs=["tail_x_root", "wing_x_root", "tail_root_chord",
+                                             "tail_b", "tail_c_4_sweep", "tail_taper_ratio"],
+                            promotes_outputs=["length_root_te", "length_tip_te"])
+
+        # Wing loading constraint
+        model.add_subsystem("wing_loading_comp",
+                    om.ExecComp("wing_loading = (weight / 9.81) / area",
+                                wing_loading={"units": "N/m**2"},
+                                weight={"units": "N"},
+                                area={"units": "m**2"}),
+                    promotes_inputs=["weight", "area"],
+                    promotes_outputs=["wing_loading"])
 
 
         # ------------------------------------------------------------------ #
@@ -323,13 +347,15 @@ class stolProblem():
         model.add_design_var("tail_b", lower=problem_options.tail_b[0], upper=problem_options.tail_b[1], units="m", ref=5.0)
 
 
+        
+
         # ------------------------------------------------------------------ #
         # Constraints
         # ------------------------------------------------------------------ #
 
         # Mission
         model.add_constraint("range", lower=problem_options.min_range, ref=740e3)
-
+        model.add_constraint("wing_loading", lower = problem_options.min_wing_loading, ref = 50)
         # Stall at the low speed condition (method of critical sections)
         model.add_constraint("lowspeed.stall_wing.margin_max", upper=0.0)
         model.add_constraint("lowspeed.stall_tail.margin_max", upper=0.0)
@@ -350,6 +376,10 @@ class stolProblem():
 
         # Tail behind the wing
         model.add_constraint("wing_tail_gap", lower=0.0, linear=True)
+
+        # Bounding box constraint
+        model.add_constraint("length_root_te", upper=problem_options.max_length, units="m")
+        model.add_constraint("length_tip_te", upper=problem_options.max_length, units="m")
 
 
         # ------------------------------------------------------------------ #
@@ -479,6 +509,7 @@ class stolProblem():
         outputs = {name: np.atleast_1d(p.get_val(name)).tolist()
                    for name in ["total_distance", "range", "LD", "weight", "area", "span", "x_cg",
                                 "wing_mass", "wing_x_cg", "tail_mass", "tail_x_cg", "wing_tail_gap",
+                                "length_root_te", "length_tip_te",
                                 "tail_root_chord", "tail_arm", "wing_mac", "tail_area",
                                 "cruise.CL", "cruise.CD", "cruise.alpha_trim", "cruise.elevator", "cruise.Cm",
                                 "cruise.static_margin", "lowspeed.CL", "lowspeed.CD",
@@ -559,7 +590,7 @@ class stolProblem():
         print("  Lowspeed: V = {:6.2f} m/s  CL = {:.4f}  CD = {:.5f}  alpha = {:6.2f} deg  elev = {:6.2f} deg  flap = {:5.1f} deg".format(
             val("lowspeed.V")[0], val("lowspeed.CL")[0], val("lowspeed.CD")[0],
             val("lowspeed.alpha_trim")[0], val("lowspeed.elevator")[0], val("delta_flap")[0]))
-        print("  Cm about the CG (trim, should be 0): cruise = {:+.2e}   low speed = {:+.2e}".format(
+        print("  Cm about the CG: cruise = {:+.2e}   low speed = {:+.2e}".format(
             val("cruise.Cm")[0], val("lowspeed.Cm")[0]))
         print("  Max wing stall margin (cl - cl_max) = {:+.4f}".format(val("lowspeed.stall_wing.margin_max").max()))
         print("  Max tail stall margin               = {:+.4f} / {:+.4f}".format(

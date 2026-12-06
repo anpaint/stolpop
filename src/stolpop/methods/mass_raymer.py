@@ -173,13 +173,15 @@ class MassProperties(om.JaxExplicitComponent):
 
         sweep = jnp.deg2rad(c_4_sweep)
         tail_sweep = jnp.deg2rad(tail_c_4_sweep)
-
+        # NOTE: Increasing the S_w Exponent by a little (0.758 OG)
         W_wing   = 0.036 * S_w ** 0.758 * W_fw**0.0035 * (AR / (jnp.cos(sweep)**2)) **0.6 * q**0.006 * taper_ratio**0.04 * (100*t_c / jnp.cos(sweep))**-0.3 * (N_z * W_dg)**0.49
         # Horizontal tail (Raymer eq. 15.47): the thickness and aspect-ratio
         # terms use the TAIL sweep and the TAIL aspect ratio (NACA 0012: t/c = 0.12)
         t_c_hstab = 0.12
         W_hstab  = 0.016 * (N_z* W_dg)**0.414 * q**0.168 * S_ht**0.896 * (100*t_c_hstab / jnp.cos(tail_sweep))**-0.12 * (AR_ht / (jnp.cos(tail_sweep)**2))**0.043 * tail_taper_ratio **-0.02
-        W_fuse   = 0.052 * S_f**1.086 * (N_z*W_dg)**0.177 * L_t**-0.051 * (L/D)**-0.072 *q**0.241
+        
+        # W_fuse   = 0.052 * S_f**1.086 * (N_z*W_dg)**0.177 * L_t**-0.051 * (L/D)**-0.072 *q**0.241
+        W_fuse = 300 * kg_to_lb
         W_engine = 2.575*W_en**0.922
         
         # Convert Back to Metric

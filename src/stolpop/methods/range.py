@@ -16,7 +16,7 @@ class Range(om.JaxExplicitComponent):
         # NOTE: Cannot be List, Dict, of np.array
 
         self.options.declare("prop_eff", default = 0.75, desc = "Propeller Efficiency")
-        self.options.declare("sfc", default = 0.32 * 1.689659e-7, desc="Fuel use per unit power [kg/(W*s)]")
+        self.options.declare("sfc", default = 0.1, desc="Fuel use per unit power [kg/(W*s)]")
         self.options.declare("fuel_mass", default = 73.5, desc = "Fuel Mass [kg]")
 
 
@@ -46,10 +46,12 @@ class Range(om.JaxExplicitComponent):
 
         ff = fuel_weight/weight
         LD = CL/CD
-        W0 = weight/(1.0-ff)
-        W1 = weight
+        
+        W1 = weight                 # end of cruise
+        W0 = weight + fuel_weight   # start of cruise
 
         cp = sfc*g
+
         # Returned names must match the output names for OpenMDAO's JAX components
         range = (eta/cp)*LD*jnp.log(W0/W1)
         return range, LD
