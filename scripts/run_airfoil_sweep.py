@@ -73,6 +73,7 @@ stol_base = SimpleNamespace(
     mu_brake=0.4,
 )
 
+
 problem_options = SimpleNamespace(
     rho_low=1.225, 
     mu_low=1.81206e-05, 

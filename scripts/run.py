@@ -77,19 +77,19 @@ problem_options = SimpleNamespace(
     # Design variable bounds
     alpha_cruise=(-10.0, 15.0), # [deg]
     alpha_low=(-30, 30),
-    c_4_sweep=(-60,60),
+    c_4_sweep=(-10,60),
     taper_ratio=(0.1,1.0),
     root_chord=(0.1, 2.0),
     b=(0.1, 100),
     aincs=(-10.0,10.0),
     wing_x_root=(-6.0,6.0),
     tail_x_root=(-6.0,6.0),
-    delta_flap=(-10.0,45.0),
-    flaphinge_x=(0.40,0.95),
-    elevatorhinge_x=(0.1,0.95),
+    delta_flap=(-10.0,40.0),
+    flaphinge_x=(0.6,0.75),
+    elevatorhinge_x=(0.6,0.75),
     elevator_cruise=(-25.0,25.0),
     elevator_low=(-25.0,25.0),
-    tail_c_4_sweep=(-45.0,45.0),
+    tail_c_4_sweep=(-10.0,45.0),
     tail_taper_ratio=(0.1,1.0),
     tail_b=(0.1,10.0),
 )
@@ -115,3 +115,4 @@ problem.print_summary()
 
 # Plot convergence history
 plot_convergence("run_out/opt_history.sql", "convergence.pdf")
+
