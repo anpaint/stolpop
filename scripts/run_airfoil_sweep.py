@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from stolpop.problem import stolProblem
 
-WING_AIRFOILS = ["naca4412", "naca4415"]
+WING_AIRFOILS = ["naca4412", "naca4410"]
 TAIL_AIRFOIL = "naca0012"
 OUT_DIR = ROOT / "scripts" / "results" / "airfoil_sweep"
 
@@ -98,14 +98,14 @@ problem_options = SimpleNamespace(
     wing_x_root=(-6.0, 6.0), 
     tail_x_root=(-6.0, 6.0),
     delta_flap=(-10.0, 45.0), 
-    flaphinge_x=(0.40, 0.95),
+    flaphinge_x=(0.6, 0.75),
 
     elevatorhinge_x=(0.1, 0.75),
     elevator_cruise=(-25.0, 25.0), 
     elevator_low=(-25.0, 25.0),
     tail_c_4_sweep=(0.0, 45.0), 
     tail_taper_ratio=(0.1, 1.0), 
-    tail_b=(0.1, 10.0),
+    tail_b=(0.1, 5.0),
 )
 
 solver_options = SimpleNamespace(nf_options={"model_size": "large", "n_crit": 9.0})
