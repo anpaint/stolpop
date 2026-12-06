@@ -70,7 +70,7 @@ class stolProblem():
         # Fixed parameters
         # ------------------------------------------------------------------ #
 
-        # Low speed at sea level (ISA)
+        # Low speed at sea level
         rho_low = problem_options.rho_low
         mu_low = problem_options.mu_low
         T_low = problem_options.T_low
@@ -209,8 +209,7 @@ class stolProblem():
                                            ("elevator", "elevator_cruise")]),
         )
 
-        # Level flight in cruise: L / W (constrained to 1). Normalized by the weight
-        # so the constraint is O(1) whatever the airplane weighs.
+        # L = W in cruise
         model.add_subsystem("cruise_lift",
                             om.ExecComp(f"lift_ratio = 0.5*{rho_cruise}*V_cruise**2*area*CL / weight",
                                         V_cruise={"units": "m/s"}, area={"units": "m**2"},
@@ -365,21 +364,19 @@ class stolProblem():
         # Constraints
         # ------------------------------------------------------------------ #
 
-        # Mission
-        model.add_constraint("range", lower=problem_options.min_range, ref=740e3)
+        #Mission
+        model.add_constraint("range", lower=problem_options.min_range, scaler = 1e-5)
         model.add_constraint("wing_loading", lower = problem_options.min_wing_loading, ref = 50)
 
         # Level flight in cruise: L = W (alpha_cruise is the design variable that trims it)
         model.add_constraint("lift_ratio", equals=1.0)
+        
         # Stall at the low speed condition (method of critical sections)
         model.add_constraint("lowspeed.stall_wing.margin_max", upper=0.0)
         model.add_constraint("lowspeed.stall_tail.margin_max", upper=0.0)
         model.add_constraint("lowspeed.stall_tail.margin_min", upper=0.0)
 
-        # Trim: zero pitching moment about the CG in both conditions. A design the
-        # elevator cannot trim shows up as Cm != 0 (with the elevator at a bound),
-        # so the optimizer sees how far it is from trimmable instead of AVL failing.
-        # (For a band instead of an equality: lower=-tol, upper=tol)
+        # Trim
         model.add_constraint("cruise.Cm", equals=0.0)
         model.add_constraint("lowspeed.Cm", equals=0.0)
 
@@ -393,7 +390,7 @@ class stolProblem():
         # Tail behind the wing
         model.add_constraint("wing_tail_gap", lower=0.0, linear=True)
 
-        # Bounding box constraint
+        #Bounding box constraint
         model.add_constraint("length_root_te", upper=problem_options.max_length, units="m")
         model.add_constraint("length_tip_te", upper=problem_options.max_length, units="m")
 
@@ -525,6 +522,8 @@ class stolProblem():
         out = Path(output_directory)
         out.mkdir(parents=True, exist_ok=True)
 
+
+
         # --- Design variables and main outputs --- #
         design_vars = {name: np.atleast_1d(p.get_val(name)).tolist()
                        for name in p.model.get_design_vars(use_prom_ivc=True)}
@@ -545,8 +544,11 @@ class stolProblem():
         final_ovl.write_geom_file(str(out / "final_cruise.avl"))
 
         # --- Plots --- #
-       
-        plot_planforms([self.baseline_ovl, final_ovl], labels=["baseline", "final"],
+        x_cg = p.get_val("x_cg")[0]
+        Cref = p.get_val("area")[0] / p.get_val("span")[0]
+        x_np = x_cg + p.get_val("cruise.static_margin")[0] * Cref
+
+        plot_planforms([self.baseline_ovl, final_ovl], x_cg, x_np, labels=["baseline", "final"],
                        colors=["tab:gray", "tab:blue"], filename=out / "planform.png",
                        control_file=out / "final_cruise.avl")
         plot_geometry_3d(final_ovl, filename=out / "geometry_3d.png")
@@ -572,16 +574,16 @@ class stolProblem():
             })
         plot_sectional_cl(surfaces, filename=out / "sectional_cl.png")
 
-        # CG and neutral point
-        x_cg = p.get_val("x_cg")[0]
-        Cref = p.get_val("area")[0] / p.get_val("span")[0]
-        x_np = x_cg + p.get_val("cruise.static_margin")[0] * Cref
-        plot_cg(final_ovl,
-                x_cg=x_cg, x_np=x_np,
-                components={"wing": (p.get_val("wing_x_cg")[0], p.get_val("wing_mass")[0]),
-                            "tail": (p.get_val("tail_x_cg")[0], p.get_val("tail_mass")[0]),
-                            "fuselage + engine": (self.airplane_x_cg, None)},
-                filename=out / "cg.png")
+        # # CG and neutral point
+        # x_cg = p.get_val("x_cg")[0]
+        # Cref = p.get_val("area")[0] / p.get_val("span")[0]
+        # x_np = x_cg + p.get_val("cruise.static_margin")[0] * Cref
+        # plot_cg(final_ovl,
+        #         x_cg=x_cg, x_np=x_np,
+        #         components={"wing": (p.get_val("wing_x_cg")[0], p.get_val("wing_mass")[0]),
+        #                     "tail": (p.get_val("tail_x_cg")[0], p.get_val("tail_mass")[0]),
+        #                     "fuselage + engine": (self.airplane_x_cg, None)},
+        #         filename=out / "cg.png")
 
         # Convergence history (needs the recorder file of optimize())
         recorder_file = getattr(self, "recorder_file", None)

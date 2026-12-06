@@ -18,8 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from stolpop.problem import stolProblem
+from stolpop.utilities.plotting import convergence_history
 
-WING_AIRFOILS = ["naca4412", "naca4410"]
+WING_AIRFOILS = ["naca2410","naca2412","naca4410", "naca4412"]
 TAIL_AIRFOIL = "naca0012"
 OUT_DIR = ROOT / "scripts" / "results" / "airfoil_sweep"
 
@@ -49,69 +50,81 @@ def extract_results(problem):
 
 
 stol_base = SimpleNamespace(
+    # Geometry file
     geo_file=str(ROOT / "data" / "geometry" / "stol_2sec_fullflap.avl"),
-    # Fuselage (Kitfox Series 7 STi specs)
-    l_fuselage=6.0,
-    Amax_fuselage=((1.0922/2)**2) * np.pi,
-    Swet_fuselage=np.pi * 1.0922/2 * (1.0922 + np.sqrt(6.0**2 + (1.0922/2)**2)),
-    wing_height=1.73,
 
-    # Drag Adjustment Factors
+    # Drag at cruise fudge-factor
     CD_fudge=0.05,
     S_fudge=13.75,
 
+    # Fuselage (Kitfox Series 7 STi specs)
+    l_fuselage=6.0,    # [m]
+    Amax_fuselage=((1.0922/2)**2)*np.pi, # [m^2]
+    Swet_fuselage=np.pi*(1.0922/2)*((1.0922/2)+np.sqrt(6.0**2 + (1.0922/2)**2)), # assume like a cone [m^2]
+    wing_height=1.73,  # [m]
+
     # Mass
-    airplane_mass=530.0, 
-    x_cg=0.0, 
-    Nz=5.7, 
-    m_fw=73.5, 
-    m_dg=600.0, 
-    m_en=117.5,
-    # Tail volume, engine, ground
+    airplane_mass = 530.0, # [kg],
+    x_cg=0.0,            # [m]
+    Nz=5.7, # Ultimate load factor
+    m_fw=73.5, # Mass of fuel in wing [kg]
+    m_dg=600.0, # Flight design gross mass [kg] Max Light Sport Aircraft is 600 kg
+    m_en=117.5, # Engine mass [kg]
+        
+    # Horizontal stabilizer volume coefficient
     c_HT=0.7,
 
-    thrust=3558, 
-    propeller_efficiency=0.75, 
-    sfc= 0.32 * 1.689659e-7, # [kg/(W-s)]
+    # Engine
+    thrust = 2800,# [N] 3558.0 is an estimated max thrust value from continental
+    propeller_efficiency=0.75,
+    sfc=0.4 * 1.689659e-7, # NOTE: Keep 1e-7 value for sfc
 
+    # Ground
     mu_roll=0.05,
     mu_brake=0.4,
-)
+
+    )
 
 
+
+
+# NOTE : USE OPTIONS BELOW FOR CONSTRAINED STEP 2 CASE
 problem_options = SimpleNamespace(
-    rho_low=1.225, 
-    mu_low=1.81206e-05, 
-    T_low=288.15,
+    # Flight conditions
+    rho_low=1.225,        # [kg/m**3]
+    mu_low=1.81206e-05,   # []
+    T_low=288.15,         # [K]
+    rho_cruise=1.13786,   # [kg/m**3]
+    mu_cruise=1.78723e-5, # []
+    T_cruise=283.197,     # [K]
 
-    rho_cruise=1.13786, 
-    mu_cruise=1.78723e-5, 
-    T_cruise=283.197,
-    V_cruise=47.0,         # [m/s] cruise speed (setting)
-    min_range=740e3, 
+    # Modifiable constraints
+    V_cruise = 47.0,         # [m/s] cruise speed (setting)
+    min_range = 500e3,      # [m]
     min_cruise_static_margin=0.05,
     min_lowspeed_static_margin=0.05,
-    min_wing_loading = 48, # kg/m**2
+    min_wing_loading = 50, # kg/m**2
     max_length=6.0,       # [m] wing root LE to tail TE
 
+    # Design variable bounds
     alpha_cruise=(-10.0, 15.0), # [deg]
-    alpha_low=(-30, 30), 
-    c_4_sweep=(0.0, 60),
-    taper_ratio=(0.1, 1.0), 
-    root_chord=(0.3, 2.0),
-    b=(3.0, 100.0),
-    aincs=(-10.0, 10.0), 
-    wing_x_root=(-6.0, 6.0), 
-    tail_x_root=(-6.0, 6.0),
-    delta_flap=(-10.0, 45.0), 
-    flaphinge_x=(0.6, 0.75),
+    alpha_low=(-30, 30),
+    c_4_sweep=(0,60),
+    taper_ratio=(0.1,1.0),
+    root_chord=(0.1, 3.0),
+    b=(1.0, 100),
+    aincs=(-10.0,10.0),
+    wing_x_root=(-6.0,6.0),
+    tail_x_root=(-6.0,6.0),
+    delta_flap=(-10.0,40.0),
+    flaphinge_x=(0.6,0.75),
 
-    elevatorhinge_x=(0.1, 0.75),
-    elevator_cruise=(-25.0, 25.0), 
-    elevator_low=(-25.0, 25.0),
-    tail_c_4_sweep=(0.0, 45.0), 
-    tail_taper_ratio=(0.2, 1.0), 
-    tail_b=(0.2, 5.0),
+    elevatorhinge_x=(0.6,0.75),
+    elevator_cruise=(-25.0,25.0),
+    elevator_low=(-25.0,25.0),
+    tail_c_4_sweep=(0,45.0),
+    tail_taper_ratio=(0.3,1.0),
+    tail_b=(0.3,3.0),
 )
 
 solver_options = SimpleNamespace(nf_options={"model_size": "large", "n_crit": 9.0})
@@ -219,8 +232,20 @@ def make_table(names):
     print(f"\nSaved table to {OUT_DIR / 'comparison_table.csv'}")
 
 
+def _finish(fig, ax, title, ylabel, filename):
+    """Apply common labels, then save and close one figure."""
+    ax.set(title=title, xlabel="y [m]", ylabel=ylabel)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(OUT_DIR / filename, dpi=300)
+    plt.close(fig)
+
+
 def plot_comparison(results):
-    fig, (ax_geo, ax_cr, ax_low, ax_inc) = plt.subplots(4, 1, figsize=(10, 16))
+    fig_geo, ax_geo = plt.subplots(figsize=(10, 6))
+    fig_cr, ax_cr = plt.subplots(figsize=(10, 5))
+    fig_low, ax_low = plt.subplots(figsize=(10, 5))
+    fig_inc, ax_inc = plt.subplots(figsize=(10, 5))
 
     for i, (name, r) in enumerate(results.items()):
         color = f"C{i}"
@@ -234,21 +259,33 @@ def plot_comparison(results):
                     label=f"{name.upper()} $c_{{l,max}}$")
         ax_inc.plot(y, r["ainc"], color=color, marker="o", label=name.upper())
 
-    ax_geo.set(title="Wing and tail planforms", ylabel="x [m]")
     ax_geo.set_aspect("equal", adjustable="datalim")
-    ax_geo.invert_yaxis()
-    ax_cr.set(title="Sectional lift coefficient, cruise", ylabel="$c_l$")
-    ax_low.set(title="Sectional lift coefficient, low speed", ylabel="$c_l$")
-    ax_inc.set(title="Incidence angle", ylabel="incidence [deg]")
-    for ax in (ax_geo, ax_cr, ax_low, ax_inc):
-        ax.set_xlabel("y [m]")
-        ax.grid(True, alpha=0.3)
-        ax.legend()
+    ax_geo.invert_yaxis()  # nose up
+
+    _finish(fig_geo, ax_geo, "Wing and tail planforms", "x [m]", "planforms.png")
+    _finish(fig_cr, ax_cr, "Sectional lift coefficient, cruise", "$c_l$", "cl_cruise.png")
+    _finish(fig_low, ax_low, "Sectional lift coefficient, low speed", "$c_l$", "cl_lowspeed.png")
+    _finish(fig_inc, ax_inc, "Incidence angle", "incidence [deg]", "incidence.png")
+
+def plot_convergence_comparison(names):
+    """Objective vs major iteration for each airfoil, read from each case's recorder file."""
+    fig, ax = plt.subplots(figsize=(9, 6))
+
+    for i, name in enumerate(names):
+        h = convergence_history(OUT_DIR / name / "opt_history.sql")
+        values = next(iter(h["objective"].values()))  # first (only) objective
+        it = np.arange(len(values))
+        ax.semilogy(it, values, "o-", color=f"C{i}", ms=4, label=name.upper())
+        ax.annotate(f"{values[-1]:.4g}", (it[-1], values[-1]),
+                    textcoords="offset points", xytext=(5, 5), fontsize=9, color=f"C{i}")
+
+    xlabel = "Major iteration" if h["major"] else "Function evaluation"
+    ax.set(title="Optimization convergence history", xlabel=xlabel, ylabel="Objective [m]")
+    ax.legend()
 
     fig.tight_layout()
-    fig.savefig(OUT_DIR / "airfoil_comparison.png", dpi=200)
-    plt.show()
-
+    fig.savefig(OUT_DIR / "convergence_comparison.png", dpi=300)
+    plt.close(fig)
 
 def main():
     results, failures = {}, {}
@@ -261,6 +298,7 @@ def main():
 
     if results:
         plot_comparison(results)
+        plot_convergence_comparison(list(results))
         make_table(results)
         for name in results:
             print(f"\n===== {name.upper()} =====", end="")

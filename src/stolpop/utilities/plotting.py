@@ -76,7 +76,11 @@ def read_avl(path):
 #     fig.tight_layout()
 #     fig.savefig(filename, dpi=200)
 #     plt.close(fig)
-def plot_planforms(ovls, labels, colors, filename, show_mesh=False, control_file=None):
+
+
+
+
+def plot_planforms(ovls, x_cg, x_np, labels, colors, filename, show_mesh=False, control_file=None):
     """
     Top and front views of one or more OptVL geometries, overlaid.
 
@@ -109,7 +113,7 @@ def plot_planforms(ovls, labels, colors, filename, show_mesh=False, control_file
                     if name not in ctrl_colors:
                         ctrl_colors[name] = f"C{len(ctrl_colors) + 1}"
                         handles.append(Polygon([[0, 0]], color=ctrl_colors[name],
-                                               alpha=0.35, label=f"{name} (dashed = hinge)"))
+                                               alpha=0.35, label=f"{name}"))
                     color = ctrl_colors[name]
 
                     hinge, edge = [], []
@@ -130,27 +134,45 @@ def plot_planforms(ovls, labels, colors, filename, show_mesh=False, control_file
                         ax_top.add_patch(Polygon(h + e[::-1], color=color, alpha=0.35, zorder=5))
                         ax_top.plot([p[0] for p in h], [p[1] for p in h],
                                     "--", color=color, lw=1.8, zorder=6)
+                        
+    
+    cg_color = "coral"
+    np_color = "cornflowerblue"
 
+    ax_top.scatter(0, x_cg, marker="o", s=140, color=cg_color, zorder=7)
+    ax_top.scatter(0, x_np, marker="o", s=140, color=np_color, zorder=7)
+
+    handles.append(Line2D([0], [0], marker="o", color="none", markerfacecolor=cg_color,
+                          markeredgecolor=cg_color, markersize=12,
+                          label=f"CG  $x={x_cg:.3f}$ m"))
+    handles.append(Line2D([0], [0], marker="o", color="none", markerfacecolor=np_color,
+                          markeredgecolor=np_color, markersize=12,
+                          label=f"Neutral Point  $x={x_np:.3f}$ m"))   
+    
     ax_top.set_title("Top view")
-    ax_top.set_xlabel("y [m]")
-    ax_top.set_ylabel("x [m]")
+    ax_top.set_xlabel("$y$ [m]")
+    ax_top.set_ylabel("$x$ [m]")
     ax_top.set_aspect("equal")
     ax_top.invert_yaxis()  # nose up
 
     ax_front.set_title("Front view")
-    ax_front.set_xlabel("y [m]")
-    ax_front.set_ylabel("z [m]")
+    ax_front.set_xlabel("$y$ [m]")
+    ax_front.set_ylabel("$z$ [m]")
     ax_front.set_aspect("equal")
 
     ax_top.legend(handles=handles, loc="lower right")
 
     fig.tight_layout()
-    fig.savefig(filename, dpi=200)
+    fig.savefig(filename, dpi=300)
     plt.close(fig)
+
+
+
 
 def plot_sectional_cl(surfaces, filename):
     """
     Spanwise strip cl of the cruise and low speed conditions, one panel per surface.
+    The half-span data is mirrored about the plane of symmetry to show the full span.
 
     Args:
         surfaces: list of dicts, one per panel, with keys
@@ -165,25 +187,30 @@ def plot_sectional_cl(surfaces, filename):
     """
     fig, axes = plt.subplots(len(surfaces), 1, figsize=(9, 4 * len(surfaces)), squeeze=False)
 
+    def mirror(y, v):
+        """Half-span data -> full span: eta = y / y_max, duplicated onto -eta."""
+        y, v = np.ravel(y), np.ravel(v)
+        order = np.argsort(y)
+        eta, v = y[order] / max(y), v[order]
+        return np.concatenate([-eta[::-1], eta]), np.concatenate([v[::-1], v])
+
     for ax, s in zip(axes[:, 0], surfaces):
-        ax.plot(s["y_cruise"], s["cl_cruise"], "o-", color="tab:blue", ms=4, label="cruise")
-        ax.plot(s["y_low"], s["cl_low"], "o-", color="tab:red", ms=4, label="low speed")
+        ax.plot(*mirror(s["y_cruise"], s["cl_cruise"]), color="cornflowerblue", ms=4, label="Cruise")
+        ax.plot(*mirror(s["y_low"],    s["cl_low"]),    color="coral",          ms=4, label="Lowspeed")
 
         # Section limits from the stall-margin (critical sections) check
         if s.get("cl_max") is not None:
-            ax.plot(s["y_low"], s["cl_max"], "--", color="black", label=r"$c_{l,max}$ (low speed)")
+            ax.plot(*mirror(s["y_low"], s["cl_max"]), "--", color="black", label=r"$c_{l,max}$ (Lowspeed)")
         if s.get("cl_min") is not None:
-            ax.plot(s["y_low"], s["cl_min"], ":", color="black", label=r"$c_{l,min}$ (low speed)")
-
-        ax.set_title(f"{s['name']}: sectional lift coefficient")
-        ax.set_xlabel("y [m]")
+            ax.plot(*mirror(s["y_low"], s["cl_min"]), ":", color="black", label=r"$c_{l,min}$ (Lowspeed)")
+        ax.set_title(f"{s['name']} Sectional Lift Coefficient")
+        ax.set_xlabel(r"$\eta$")
         ax.set_ylabel(r"$c_l$")
-        ax.set_xlim(left=0.0)
-        ax.grid(alpha=0.3)
+        ax.set_xlim(-1.0, 1.0)
         ax.legend()
 
     fig.tight_layout()
-    fig.savefig(filename, dpi=200)
+    fig.savefig(filename, dpi=300)
     plt.close(fig)
 
 
@@ -204,26 +231,26 @@ def plot_cg(ovl, x_cg, x_np, components, filename):
     ovl.add_mesh_plot(ax, xaxis="y", yaxis="x", color="tab:gray", show_mesh=False)
 
     # Airplane CG and neutral point as lines across the span
-    ax.axhline(x_cg, color="tab:red", lw=1.5, label=f"CG  x = {x_cg:.3f} m")
-    ax.axhline(x_np, color="tab:green", lw=1.5, ls="--", label=f"neutral point  x = {x_np:.3f} m")
+    # ax.axhline(x_cg, color="coral", lw=1.5, label=f"CG  $x={x_cg:.3f}$ m")
+    # ax.axhline(x_np, color="cornflowerblue", lw=1.5, ls="--", label=f"Neutral Point  $x={x_np:.3f}$ m")
 
     # Component CGs on the centerline
     markers = ["s", "^", "D", "v", "P"]
     for (name, (x, mass)), marker in zip(components.items(), markers):
-        text = f"{name}  x = {x:.3f} m" + (f", {mass:.1f} kg" if mass is not None else "")
-        ax.plot(0.0, x, marker, ms=9, mec="black", label=text)
+        text = f"{name}  $x={x:.3f}$ m" + (f", {mass:.1f} kg" if mass is not None else "")
+        ax.plot(0.0, x, marker, ms=9, label=text)
 
-    ax.set_title(f"CG and neutral point (static margin = (x_np - x_cg) / Cref)")
-    ax.set_xlabel("y [m]")
-    ax.set_ylabel("x [m]")
+    ax.set_xlabel("$y$ [m]")
+    ax.set_ylabel("$x$ [m]")
     ax.set_aspect("equal")
     ax.invert_yaxis()  # nose up
-    ax.grid(alpha=0.3)
     ax.legend(loc="lower right", fontsize=8)
 
     fig.tight_layout()
     fig.savefig(filename, dpi=200)
     plt.close(fig)
+
+
 
 
 def plot_geometry_3d(ovl, filename):
@@ -238,6 +265,9 @@ def plot_geometry_3d(ovl, filename):
 
     fig.savefig(filename, dpi=200)
     plt.close(fig)
+
+
+
 
 def plot_incidence(ovls, labels, colors, filename, surfaces=("Wing", "Tail")):
     """
@@ -259,18 +289,20 @@ def plot_incidence(ovls, labels, colors, filename, surfaces=("Wing", "Tail")):
             # Surface-wide incidence (ANGLE in the .avl file)
             angle = np.atleast_1d(ovl.get_surface_param(surf_name, "angle"))[0]
 
-            ax.plot(y, ainc + angle, "o-", color=color, ms=4, label=label)
+            ax.plot(y/max(y), ainc + angle, "o-", color=color, ms=4, label=label)
 
         ax.set_title(f"{surf_name}: section incidence")
-        ax.set_xlabel("y [m]")
-        ax.set_ylabel("incidence [deg]")
+        ax.set_xlabel("$\eta$")
+        ax.set_ylabel("Incidence [deg]")
         ax.set_xlim(left=0.0)
-        ax.grid(alpha=0.3)
         ax.legend()
 
     fig.tight_layout()
     fig.savefig(filename, dpi=200)
     plt.close(fig)
+
+
+
 
 def convergence_history(recorder_file):
     """
@@ -343,29 +375,17 @@ def plot_convergence(recorder_file, filename):
         filename:      image file to write
     """
     h = convergence_history(recorder_file)
-    xlabel = "Major iteration" if h["major"] else "Function evaluation"
+    xlabel = "Major Iteration" if h["major"] else "Function Evaluation"
 
-    fig, (ax_obj, ax_con) = plt.subplots(2, 1, figsize=(8, 7), sharex=True)
+    fig, ax_obj = plt.subplots(figsize=(8, 7))
 
     for name, values in h["objective"].items():
         it = np.arange(len(values))
-        ax_obj.plot(it, values, "o-", color="tab:blue", ms=4, label=name)
-        ax_obj.annotate(f"{values[-1]:.4g}", (it[-1], values[-1]),
-                        textcoords="offset points", xytext=(5, 5), fontsize=9)
-    ax_obj.set_ylabel("Objective")
-    ax_obj.set_title("Optimization convergence history")
-    ax_obj.grid(alpha=0.3)
-    ax_obj.legend()
-
-    # Log axis: show exact feasibility (0) at a floor value
-    floor = 1e-10
-    ax_con.semilogy(np.arange(len(h["violation"])), np.maximum(h["violation"], floor),
-                    "o-", color="tab:red", ms=4)
-    ax_con.set_ylabel("Max constraint violation\n(scaled)")
-    ax_con.set_xlabel(xlabel)
-    ax_con.grid(alpha=0.3, which="both")
-    ax_con.xaxis.get_major_locator().set_params(integer=True)
+        ax_obj.semilogy(it, values, "o-", color="cornflowerblue", ms=4, label=name)
+        ax_obj.annotate(f"{values[-1]:.4g}", (it[-1], values[-1]), textcoords="offset points", xytext=(5, 5), fontsize=9)
+    ax_obj.set_ylabel("Objective [m]")
+    ax_obj.set_xlabel(xlabel)
 
     fig.tight_layout()
-    fig.savefig(filename, dpi=200)
+    fig.savefig(filename, dpi=300)
     plt.close(fig)

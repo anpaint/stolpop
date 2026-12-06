@@ -1,39 +1,111 @@
-"""
-Post-process a finished methods_2 optimization without re-running it.
-
-Reads the last design from the recorder file, runs the model once at that
-design, then prints the summary and saves design.json, the final .avl file
-and the geometry plots.
-
-    python post_2.py                                -> reads run_2_out/opt_history.sql
-    python post_2.py path/to/other_history.sql      -> reads another recorder file
-
-OpenMDAO writes the recorder file into a "<script name>_out" folder under the
-folder you ran from, so run_2.py produces run_2_out/opt_history.sql.
-"""
-
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+import aerosandbox as asb
+import numpy as np
 
-# Make "stolpop" importable without installing the package
-ROOT = Path(__file__).resolve().parent
+
+ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from stolpop.problem_2 import stolProblem
+from stolpop.problem import stolProblem
+from stolpop.utilities.plotting import plot_convergence
 
+recorder_file = sys.argv[1] if len(sys.argv) > 1 else str(Path("run_out") / "opt_history.sql")
 
-recorder_file = sys.argv[1] if len(sys.argv) > 1 else str(Path("run_2_out") / "opt_history.sql")
+wing_af_str     = "naca2412" 
+elevator_af_str = "naca0012"
 
-# Must be the same geometry file the optimization was run with
 stol_options = SimpleNamespace(
+    # Geometry file
     geo_file=str(ROOT / "data" / "geometry" / "stol_2sec_fullflap.avl"),
+
+    # Airfoils
+    airfoil_wing=asb.Airfoil(wing_af_str),
+    airfoil_tail=asb.Airfoil(elevator_af_str),
+    t_c = float("0." + wing_af_str[-2:] ), # Read the last 2 digits from airfoil to get t_c
+
+    # Drag at cruise fudge-factor
+    CD_fudge=0.05,
+    S_fudge=13.75,
+
+    # Fuselage (Kitfox Series 7 STi specs)
+    l_fuselage=6.0,    # [m]
+    Amax_fuselage=((1.0922/2)**2)*np.pi, # [m^2]
+    Swet_fuselage=np.pi*(1.0922/2)*((1.0922/2)+np.sqrt(6.0**2 + (1.0922/2)**2)), # assume like a cone [m^2]
+    wing_height=1.73,  # [m]
+
+    # Mass
+    airplane_mass = 530.0, # [kg],
+    x_cg=0.0,            # [m]
+    Nz=5.7, # Ultimate load factor
+    m_fw=73.5, # Mass of fuel in wing [kg]
+    m_dg=600.0, # Flight design gross mass [kg] Max Light Sport Aircraft is 600 kg
+    m_en=117.5, # Engine mass [kg]
+        
+    # Horizontal stabilizer volume coefficient
+    c_HT=0.7,
+
+    # Engine
+    thrust = 2800,# [N] 3558.0 is an estimated max thrust value from continental
+    propeller_efficiency=0.75,
+    sfc=0.32 * 1.689659e-7, # NOTE: Keep 1e-7 value for sfc
+
+    # Ground
+    mu_roll=0.05,
+    mu_brake=0.4,
+
+    )
+problem_options = SimpleNamespace(
+    # Flight conditions
+    rho_low=1.225,        # [kg/m**3]
+    mu_low=1.81206e-05,   # []
+    T_low=288.15,         # [K]
+    rho_cruise=1.13786,   # [kg/m**3]
+    mu_cruise=1.78723e-5, # []
+    T_cruise=283.197,     # [K]
+
+    # Modifiable constraints
+    V_cruise = 47.0,         # [m/s] cruise speed (setting)
+    min_range = 500e3,      # [m]
+    min_cruise_static_margin=0.05,
+    min_lowspeed_static_margin=0.05,
+    min_wing_loading = 50, # kg/m**2
+    max_length=6.0,       # [m] wing root LE to tail TE
+
+    # Design variable bounds
+    alpha_cruise=(-10.0, 15.0), # [deg]
+    alpha_low=(-30, 30),
+    c_4_sweep=(0,60),
+    taper_ratio=(0.1,1.0),
+    root_chord=(0.1, 3.0),
+    b=(1.0, 100),
+    aincs=(-10.0,10.0),
+    wing_x_root=(-6.0,6.0),
+    tail_x_root=(-6.0,6.0),
+    delta_flap=(-10.0,40.0),
+    flaphinge_x=(0.6,0.75),
+
+    elevatorhinge_x=(0.6,0.75),
+    elevator_cruise=(-25.0,25.0),
+    elevator_low=(-25.0,25.0),
+    tail_c_4_sweep=(0,45.0),
+    tail_taper_ratio=(0.3,1.0),
+    tail_b=(0.3,3.0),
 )
+# Solver options
 solver_options = SimpleNamespace(
     nf_options={"model_size": "large", "n_crit": 9.0},
-)
+    )
 
-problem = stolProblem(stol_options, solver_options)
-problem.load_design(recorder_file)
+problem = stolProblem(
+    stol_options=stol_options,
+    problem_options=problem_options,
+    solver_options=solver_options,
+)
+problem.load_design(recorder_file)      # last driver case, no optimization
 problem.print_summary()
 problem.save_results("results_2")
+
+# Convergence history straight from the recorder
+plot_convergence(recorder_file, "results_2/convergence.png")
