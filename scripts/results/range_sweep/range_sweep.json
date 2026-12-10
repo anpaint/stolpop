@@ -1,0 +1,41 @@
+[
+  {
+    "min_range_km": 650,
+    "total_distance": 68.55854457978556,
+    "range_km": 649.9967875797206,
+    "LD": 4.959757084294943,
+    "weight": 5870.00028206619,
+    "area": 20.3495097118318,
+    "span": 10.78189875620442,
+    "success": true,
+    "message": "Optimization terminated successfully",
+    "max_violation": 4.598501658126253e-05,
+    "feasible": true
+  },
+  {
+    "min_range_km": 700,
+    "total_distance": 96.55806713100318,
+    "range_km": 700.0009911866608,
+    "LD": 5.295651480686454,
+    "weight": 5816.859173461721,
+    "area": 13.779202461248618,
+    "span": 11.738486251166,
+    "success": true,
+    "message": "Optimization terminated successfully",
+    "max_violation": 3.3042140354377914e-06,
+    "feasible": true
+  },
+  {
+    "min_range_km": 740,
+    "total_distance": 286.1390743192849,
+    "range_km": 606.8374564080384,
+    "LD": 4.267395274890008,
+    "weight": 6323.062262973753,
+    "area": 10.232912923973549,
+    "span": 10.097812665458898,
+    "success": false,
+    "message": "analysis failure / no result",
+    "max_violation": 1.3316254359196158,
+    "feasible": false
+  }
+]

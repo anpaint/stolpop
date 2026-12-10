@@ -41,7 +41,7 @@ from stolpop.problem import stolProblem
 OUT_DIR = ROOT / "scripts" / "results" / "range_sweep"
 SUMMARY_FILE = OUT_DIR / "range_sweep.json"
 # DEFAULT_RANGES_KM = [300, 400, 500, 600, 700, 800, 900, 1000]
-DEFAULT_RANGES_KM = [900, 950, 1000]
+DEFAULT_RANGES_KM = [650, 700, 740]
 
 FEAS_TOL = 1e-3  # max scaled constraint violation counted as feasible
 
@@ -49,7 +49,7 @@ FEAS_TOL = 1e-3  # max scaled constraint violation counted as feasible
 # ---------------------------------------------------------------------- #
 # Options (same as run.py)
 # ---------------------------------------------------------------------- #
-wing_af_str     = "naca4412"
+wing_af_str     = "naca2412"
 elevator_af_str = "naca0012"
 
 stol_options = SimpleNamespace(
@@ -85,7 +85,7 @@ stol_options = SimpleNamespace(
     # Engine
     thrust=2800,          # [N]
     propeller_efficiency=0.75,
-    sfc=0.32 * 1.689659e-7,
+    sfc=0.4 * 1.689659e-7,
 
     # Ground
     mu_roll=0.05,
@@ -106,8 +106,10 @@ problem_options = SimpleNamespace(
     min_range=500e3,      # [m]
     min_cruise_static_margin=0.05,
     min_lowspeed_static_margin=0.05,
-    min_wing_loading=50,  # kg/m**2
     max_length=6.0,       # [m] wing root LE to tail TE
+    max_AR = 10,     
+    max_AR_tail = 8, 
+    max_lsa_weight = 5870, #[N]
 
     # Design variable bounds
     alpha_cruise=(-10.0, 15.0),  # [deg]
@@ -127,7 +129,7 @@ problem_options = SimpleNamespace(
     elevator_low=(-25.0, 25.0),
     tail_c_4_sweep=(0, 45.0),
     tail_taper_ratio=(0.3, 1.0),
-    tail_b=(0.3, 3.0),
+    tail_b=(0.3, 100.0),
 )
 
 solver_options = SimpleNamespace(

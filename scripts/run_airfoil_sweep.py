@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from stolpop.problem import stolProblem
 from stolpop.utilities.plotting import convergence_history
 
-WING_AIRFOILS = ["naca2410","naca2412","naca4410", "naca4412"]
+WING_AIRFOILS = ["naca2412","naca4410", "naca4412"]
 TAIL_AIRFOIL = "naca0012"
 OUT_DIR = ROOT / "scripts" / "results" / "airfoil_sweep"
 
@@ -100,11 +100,13 @@ problem_options = SimpleNamespace(
 
     # Modifiable constraints
     V_cruise = 47.0,         # [m/s] cruise speed (setting)
-    min_range = 500e3,      # [m]
+    min_range = 700e3,      # [m]
     min_cruise_static_margin=0.05,
     min_lowspeed_static_margin=0.05,
-    min_wing_loading = 50, # kg/m**2
     max_length=6.0,       # [m] wing root LE to tail TE
+    max_AR = 10,     
+    max_AR_tail = 8, 
+    max_lsa_weight = 5870, #[N]
 
     # Design variable bounds
     alpha_cruise=(-10.0, 15.0), # [deg]
@@ -124,7 +126,7 @@ problem_options = SimpleNamespace(
     elevator_low=(-25.0,25.0),
     tail_c_4_sweep=(0,45.0),
     tail_taper_ratio=(0.3,1.0),
-    tail_b=(0.3,3.0),
+    tail_b=(0.3,100.0),
 )
 
 solver_options = SimpleNamespace(nf_options={"model_size": "large", "n_crit": 9.0})

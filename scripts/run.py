@@ -49,7 +49,7 @@ stol_options = SimpleNamespace(
     # Engine
     thrust = 2800,# [N] 3558.0 is an estimated max thrust value from continental
     propeller_efficiency=0.75,
-    sfc=0.32 * 1.689659e-7, # NOTE: Keep 1e-7 value for sfc
+    sfc=0.4 * 1.689659e-7, # NOTE: Keep 1e-7 value for sfc
 
     # Ground
     mu_roll=0.05,
@@ -72,10 +72,15 @@ problem_options = SimpleNamespace(
 
     # Modifiable constraints
     V_cruise = 47.0,         # [m/s] cruise speed (setting)
-    min_range = 500e3,      # [m]
+    min_range = 700e3,      # [m]
     min_cruise_static_margin=0.05,
     min_lowspeed_static_margin=0.05,
     min_wing_loading = 47, # kg/m**2
+    max_AR = 10,     
+    max_AR_tail = 8, 
+    max_lsa_weight = 5870, #[N]
+
+
     max_length=6.0,       # [m] wing root LE to tail TE
 
     # Design variable bounds
@@ -83,7 +88,7 @@ problem_options = SimpleNamespace(
     alpha_low=(-60.0, 60.0),
     c_4_sweep=(0,60),
     taper_ratio=(0.1,1.0),
-    root_chord=(0.1, 3.0),
+    root_chord=(0.1, 2.0),
     b=(1.0, 100),
     aincs=(-10.0,10.0),
     wing_x_root=(-6.0,6.0),
@@ -96,7 +101,7 @@ problem_options = SimpleNamespace(
     elevator_low=(-25.0,25.0),
     tail_c_4_sweep=(0,45.0),
     tail_taper_ratio=(0.3,1.0),
-    tail_b=(0.3,3.0),
+    tail_b=(0.3,100),
 )
 
 
@@ -110,6 +115,9 @@ solver_options = SimpleNamespace(
 problem = stolProblem(problem_options, stol_options, solver_options)
 
 # Optimize
+# problem.analyze()
+
+
 problem.optimize(optimizer="SLSQP", tolerance=1e-4, tecplot_dir=ROOT / "scripts" / "run_results" / "run_tecplot_iterations")
 
 # Save results

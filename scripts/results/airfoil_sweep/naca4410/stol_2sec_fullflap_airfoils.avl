@@ -1,0 +1,112 @@
+STOL_NACA4412_NACA0012_2SEC
+
+#======================================================
+# Geometry File - SI Units
+# Wing: root + tip sections only, full-span flap
+# (matches the planform design variables in methods_2)
+#======================================================
+
+# Mach
+0.1
+
+# IYsym IZsym Zsym
+0 0 0
+
+# Sref Cref Bref
+13.750 1.410 9.752
+
+# Xref Yref Zref
+0.35 0.0 0.0
+
+# CDp
+0.01
+
+#======================================================
+# Main Wing
+#======================================================
+
+SURFACE
+Wing
+
+# Nchordwise Cspace Nspanwise Sspace
+11 1.0 8 -2.0
+
+COMPONENT
+1
+
+YDUPLICATE
+0.0
+
+SCALE
+1.0 1.0 1.0
+
+TRANSLATE
+0.0 0.0 0.0
+
+ANGLE
+0.0
+
+#------------------------------------------------------
+SECTION
+# Xle Yle Zle Chord Ainc
+0.0 0.0 0.0 1.410 0.0
+NACA
+4410
+
+CONTROL
+# name gain Xhinge XYZhvec SgnDup
+flap 1.0 0.75 0.0 0.0 0.0 1.0
+
+#------------------------------------------------------
+SECTION
+0.0 4.8760 0.0 1.410 0.0
+NACA
+4410
+
+CONTROL
+flap 1.0 0.75 0.0 0.0 0.0 1.0
+
+#======================================================
+# Horizontal Stabilizer
+#======================================================
+
+SURFACE
+Tail
+
+# Nchordwise Cspace Nspanwise Sspace
+8 1.0 8 -2.0
+
+COMPONENT
+2
+
+YDUPLICATE
+0.0
+
+SCALE
+1.0 1.0 1.0
+
+TRANSLATE
+0.0 0.0 0.0
+
+ANGLE
+0.0
+
+#------------------------------------------------------
+SECTION
+3.9008 0.0 0.19504 1.040 0.0
+NACA
+0012
+
+CONTROL
+elevator 1.0 0.60 0.0 0.0 0.0 1.0
+
+#------------------------------------------------------
+SECTION
+3.9008 1.56 0.19504 1.040 0.0
+NACA
+0012
+
+CONTROL
+elevator 1.0 0.60 0.0 0.0 0.0 1.0
+
+# -- END OF FILE --

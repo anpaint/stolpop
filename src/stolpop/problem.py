@@ -292,14 +292,28 @@ class stolProblem():
                             promotes_outputs=["length_root_te", "length_tip_te"])
 
         # Wing loading constraint
-        model.add_subsystem("wing_loading_comp",
-                    om.ExecComp("wing_loading = (weight / 9.81) / area",
-                                wing_loading={"units": "N/m**2"},
-                                weight={"units": "N"},
-                                area={"units": "m**2"}),
-                    promotes_inputs=["weight", "area"],
-                    promotes_outputs=["wing_loading"])
+        # model.add_subsystem("wing_loading_comp",
+        #             om.ExecComp("wing_loading = (weight / 9.81) / area",
+        #                         wing_loading={"units": "N/m**2"},
+        #                         weight={"units": "N"},
+        #                         area={"units": "m**2"}),
+        #             promotes_inputs=["weight", "area"],
+        #             promotes_outputs=["wing_loading"])
 
+    # Aspect Ratio Constraint
+        model.add_subsystem("ar_comp",
+                    om.ExecComp("AR = ((span)**2/ area)",
+                                span={"units": "m"},
+                                area={"units": "m**2"}),
+                     promotes_inputs=["span", "area"],
+                    promotes_outputs=["AR"])
+        
+        model.add_subsystem("ar_comp_tail",
+                            om.ExecComp("AR_tail = ((tail_b)**2/ tail_area)",
+                                        tail_b={"units": "m"},
+                                        tail_area={"units": "m**2"}),
+                             promotes_inputs=["tail_b", "tail_area"],
+                            promotes_outputs=["AR_tail"])
 
         # ------------------------------------------------------------------ #
         # Starting values (from the .avl file)
@@ -377,9 +391,15 @@ class stolProblem():
         # Constraints
         # ------------------------------------------------------------------ #
 
-        #Mission
+        # Mission
         model.add_constraint("range", lower=problem_options.min_range, scaler = 1e-5)
-        model.add_constraint("wing_loading", lower = problem_options.min_wing_loading, ref = 50)
+        # model.add_constraint("wing_loading", lower = problem_options.min_wing_loading, ref = 50)
+        model.add_constraint("AR", upper = problem_options.max_AR, ref = 6)
+        model.add_constraint("AR_tail", upper = problem_options.max_AR_tail, ref = 6)
+
+
+        # Mass 
+        model.add_constraint("weight", upper = problem_options.max_lsa_weight, ref = 500)
 
         # Level flight in cruise: L = W (alpha_cruise is the design variable that trims it)
         model.add_constraint("lift_ratio", equals=1.0)
