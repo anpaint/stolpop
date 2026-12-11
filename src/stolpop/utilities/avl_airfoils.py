@@ -13,29 +13,16 @@ NeuralFoil analyzes. OptVL then loads that copy the normal way.
                                                                    next to the copy
 """
 
-import re
 import tempfile
 from pathlib import Path
 
 import aerosandbox as asb
 
-COMMENT = ("#", "!")
+from .naca4_digits import _naca4_digits
+from .is_data import _is_data
+from .line_keyword import _keyword
+
 AIRFOIL_KEYWORDS = ("NACA", "AFIL", "AIRF")  # AVL matches keywords on their first 4 letters
-
-
-def _naca4_digits(airfoil: asb.Airfoil):
-    """'2412' for a NACA 4-digit airfoil, otherwise None."""
-    match = re.fullmatch(r"naca\s*(\d{4})", airfoil.name.strip().lower())
-    return match.group(1) if match else None
-
-
-def _is_data(line):
-    stripped = line.strip()
-    return bool(stripped) and not stripped.startswith(COMMENT)
-
-
-def _keyword(line):
-    return line.strip()[:4].upper()
 
 
 def geo_file_with_airfoils(geo_file, airfoils: dict, out_dir=None) -> str:

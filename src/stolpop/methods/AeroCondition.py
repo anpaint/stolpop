@@ -1,36 +1,13 @@
-"""
-AeroCondition: all the aerodynamics of one flight condition in one group.
-
-    cruise:    SolveOVL (alpha_mode="CL": alpha solved for CL = W/qS;
-               alpha_mode="input": alpha given, L = W left to the optimizer)
-               -> profile drag (wing, tail) -> drag build-up
-
-    lowspeed:  SolveOVL (alpha given, flap down) -> LiftoffSpeed (V from CL)
-               -> stall margins (wing, tail) -> profile drag (wing, tail) -> drag build-up
-
-Promoted names inside the group
--------------------------------
-Inputs : wing_xles, wing_yles, wing_zles, wing_chords, wing_aincs,
-         tail_xles, tail_yles, tail_zles, tail_chords,
-         Sref, span, x_cg, weight, flaphinge_x, elevatorhinge_x,
-         V (cruise only), alpha (lowspeed, or cruise with alpha_mode="input"),
-         delta_flap (lowspeed only); weight is not used by cruise with alpha_mode="input"
-         elevator (only with elevator_mode="input")
-Outputs: CL, CDi, e, alpha_trim, Cm, static_margin, CD0, CD,
-         elevator (only with elevator_mode="trim"),
-         V (lowspeed only, from LiftoffSpeed),
-         and the strip data / stall margins under the subsystem names
-         (e.g. "stall_wing.margin_max").
-"""
-
 import numpy as np
 import openmdao.api as om
 import aerosandbox as asb
 from optvl import OVLSolver
 
-from .SolveOVL import SolveOVL, control_strip_mask
+from .SolveOVL import SolveOVL
+from .control_strip_mask import control_strip_mask
 from .StallMargin import StallMargin
-from .dragbuildup import SurfaceProfileDrag, DragBuildup
+from .SurfaceProfileDrag import SurfaceProfileDrag
+from .dragbuildup import DragBuildup
 from .LiftoffSpeed import LiftoffSpeed
 
 
@@ -40,6 +17,9 @@ GEOMETRY_INPUTS = ["wing_xles", "wing_yles", "wing_zles", "wing_chords", "wing_a
 
 
 class AeroCondition(om.Group):
+    """
+    Aerodynamics modeling group
+    """
 
     def initialize(self):
         self.options.declare("ovl", types=OVLSolver, recordable=False, desc="OptVL solver for this condition")
@@ -83,9 +63,6 @@ class AeroCondition(om.Group):
         else:
             condition_inputs = ["V", "weight" if opt["alpha_mode"] == "CL" else "alpha"]
 
-        # The elevator deflection is either an OptVL output (trim) or an input of
-        # the group (design variable). Either way it is called "elevator" in the
-        # group, and the tail NeuralFoil components below use it as "deflection".
         elevator_is_input = opt["elevator_mode"] == "input"
         ovl_outputs = ["CL", "CDi", "e", "alpha_trim", "Cm", "static_margin"]
         if elevator_is_input:
@@ -103,10 +80,8 @@ class AeroCondition(om.Group):
             promotes_inputs=GEOMETRY_INPUTS + condition_inputs,
             promotes_outputs=ovl_outputs,
         )
-        # Tail components: "deflection" <- the elevator (promoted input, or connected output)
         tail_deflection = [("deflection", "elevator")] if elevator_is_input else []
 
-        # Which strips carry the flap / the elevator (fixed by strip index)
         flap_strips = control_strip_mask(ovl, opt["wing_name"], opt["flap_name"])
         elevator_strips = control_strip_mask(ovl, opt["tail_name"], opt["elevator_name"])
 

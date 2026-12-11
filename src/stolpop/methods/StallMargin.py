@@ -1,36 +1,11 @@
-"""
-StallMargin: method of critical sections as a constraint.
-
-For each strip of one lifting surface (one half), NeuralFoil gives the
-section lift curve at the strip's Reynolds number. Its smooth maximum
-and minimum (KS function over a fixed alpha grid, limited to the attached
-branch between the FIRST negative and positive stall, see
-first_stall_indices) are the section cl_max and cl_min. The margins
-
-    margin_max = cl - cl_max    (<= 0 : no positive stall)
-    margin_min = cl_min - cl    (<= 0 : no negative stall, used for the tail)
-
-are constrained by the optimizer instead of sweeping CL until a strip stalls.
-
-Strips flagged in the "deflected" mask use the airfoil with its trailing-edge
-control surface deflected (input "deflection", hinge at "hinge_x"); the other
-strips use the clean airfoil.
-
-Derivatives
------------
-Complex step for cl, chord and V: NeuralFoil is plain NumPy and takes a complex
-Reynolds number. Every strip only depends on its own cl and chord, so ONE complex
-evaluation with all strips perturbed at once gives the whole diagonal.
-
-Finite differences for deflection and hinge_x: they change the airfoil shape, and
-AeroSandbox's flap geometry / NeuralFoil's shape fit do not accept complex numbers.
-"""
-
 import numpy as np
 import openmdao.api as om
 import aerosandbox as asb
 
-from .neuralfoil_tools import airfoil_with_control, run_neuralfoil, smooth_max, first_stall_indices
+from .airfoil_with_control import airfoil_with_control
+from .run_neuralfoil import run_neuralfoil
+from .smooth_max import smooth_max
+from .first_stall_indices import first_stall_indices
 
 
 class StallMargin(om.ExplicitComponent):
@@ -87,15 +62,8 @@ class StallMargin(om.ExplicitComponent):
     def _section_limits(self, Re, deflection, hinge_x):
         """
         Smooth cl_max and cl_min of every strip.
-
-        Args:
-            Re:         Reynolds number of each strip
-            deflection: control deflection [deg] for the strips in the "deflected" mask
-            hinge_x:    hinge x/c
-
-        Returns:
-            cl_max, cl_min (arrays, one value per strip)
         """
+
         airfoil = self.options["airfoil"]
         deflected = self.options["deflected"]
         alpha_grid = self.options["alpha_grid"]
@@ -124,8 +92,7 @@ class StallMargin(om.ExplicitComponent):
             cl_curve = np.asarray(aero["CL"]).reshape(n_strip, n_alpha)
 
             # Smooth max/min over the attached branch only (first negative to
-            # first positive stall), so a post-stall bump of the lift curve
-            # cannot set cl_max
+            # first positive stall)
             cl_max_group = np.zeros(n_strip, dtype=cl_curve.dtype)
             cl_min_group = np.zeros(n_strip, dtype=cl_curve.dtype)
             for k in range(n_strip):

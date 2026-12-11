@@ -6,8 +6,6 @@ import openmdao.api as om
 class MassProperties(om.ExplicitComponent):
     """
     Mass properties class
-
-    Derivatives: complex step.
     """
 
     def initialize(self):

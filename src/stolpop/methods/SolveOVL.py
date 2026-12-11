@@ -5,38 +5,9 @@ import openmdao.api as om
 from optvl import OVLSolver
 
 
-def control_strip_mask(ovl: OVLSolver, surf_name: str, control_name: str) -> np.ndarray:
-    """
-    Boolean mask of the strips (one half of a surface) that carry a control surface.
-
-    In AVL a control surface spans between consecutive sections that both list
-    it. Because the planform parametrization scales the sections but never adds
-    or removes strips, this mask only depends on the strip index and can be
-    computed once at setup.
-    """
-    control_index = ovl.get_control_names().index(control_name) + 1  # AVL uses 1-based indices
-
-    # Spanwise location of every section that lists this control
-    yles = np.asarray(ovl.get_surface_param(surf_name, "yles"), dtype=float)
-    has_control = [
-        control_index in np.atleast_1d(ovl.get_con_surf_param(surf_name, i, "icontd"))
-        for i in range(len(yles))
-    ]
-    y_with_control = yles[has_control]
-
-    # Spanwise location of every strip
-    with np.errstate(divide="ignore", invalid="ignore"):
-        y_strip = ovl.get_strip_forces()[surf_name]["Y LE"]
-
-    if y_with_control.size < 2:
-        return np.zeros(len(y_strip), dtype=bool)
-
-    return (y_strip >= y_with_control.min()) & (y_strip <= y_with_control.max())
-
-
 class SolveOVL(om.ExplicitComponent):
     """
-    Trimmed OptVL analysis of one flight condition (see module docstring).
+    Untrimmed (or trimmed) OptVL analysis of one flight condition
     """
 
     def initialize(self):
@@ -141,7 +112,7 @@ class SolveOVL(om.ExplicitComponent):
             self.add_output(f"{surf}_chord", shape=n, units="m", desc="Strip chord")
             self.add_output(f"{surf}_area", shape=n, units="m**2", desc="Strip planform area")
 
-        # --- Partials: finite difference (see module docstring) --- #
+        # --- Partials: finite difference --- #
         self.declare_partials("*", "*", method="fd",
                               form=self.options["fd_form"], step=self.options["fd_step"])
 
@@ -187,8 +158,6 @@ class SolveOVL(om.ExplicitComponent):
             },
         })
 
-        # Reference values follow the current wing. Moments are taken about the
-        # CG so that the Cm = 0 trim is a trim about the CG.
         Sref = float(inputs["Sref"][0])
         span = float(inputs["span"][0])
         ovl.set_reference_data({
@@ -247,9 +216,6 @@ class SolveOVL(om.ExplicitComponent):
         alpha = ovl.get_parameter("alpha")  # [deg]
         elevator = ovl.get_control_deflection(self.options["elevator_name"])
 
-        # AVL only prints "Trim convergence failed" and returns whatever it has,
-        # so check the trim here and stop with a clear error instead of passing
-        # garbage (and later NaNs) to the rest of the model and the optimizer.
         self._check_trim(inputs, totals, alpha, elevator)
 
         outputs["CL"] = totals["CL"]
@@ -280,11 +246,7 @@ class SolveOVL(om.ExplicitComponent):
 
     def _check_trim(self, inputs, totals, alpha, elevator):
         """
-        Raise an AnalysisError if the AVL solution is not usable.
-
-        Always checked: finite results and the alpha / CL target. Only when AVL
-        trims the elevator: Cm = 0 and a physical elevator angle. (With the
-        elevator as an input, Cm is an output for the optimizer to constrain.)
+        Raise an AnalysisError if the AVL solution is not usable
         """
         tol = self.options["trim_check_tol"]
         trims_elevator = self.options["elevator_mode"] == "trim"
@@ -312,9 +274,6 @@ class SolveOVL(om.ExplicitComponent):
         """Write <tecplot_dir>/<condition>_NNNN.dat for the current solution."""
         tecplot_dir = self.options["tecplot_dir"]
         os.makedirs(tecplot_dir, exist_ok=True)
-
-        # OptVL adds the ".dat" extension. No solution_time: OptVL notes it breaks
-        # ParaView, which instead groups the numbered files into a time series.
         name = os.path.join(tecplot_dir, f"{self.options['condition']}_{self._tecplot_count:04d}")
         self.options["ovl"].write_tecplot(name)
         self._tecplot_count += 1

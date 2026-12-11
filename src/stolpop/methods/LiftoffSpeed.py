@@ -1,22 +1,12 @@
-"""
-LiftoffSpeed: ties the low speed velocity to the low speed CL.
-
-The low speed CL (trimmed, flaps down, limited by the stall constraint) sets
-the stall speed. Liftoff/touchdown happens at a fixed factor above it:
-
-    V_stall = sqrt( 2 W / (rho Sref CL) )
-    V_low   = k * V_stall
-
-Without this link the low speed velocity would be free and the optimizer
-would simply drive it to its lower bound.
-"""
-
 import numpy as np
 import openmdao.api as om
 
 
 class LiftoffSpeed(om.ExplicitComponent):
-
+    """
+    Calculates lift-off speed needed for NeuralFoil Reynolds Numbers for analysis
+    """
+    
     def initialize(self):
         self.options.declare("rho", types=float, default=1.225, desc="Air density [kg/m^3]")
         self.options.declare("k_stall", types=float, default=1.1, desc="V_low / V_stall")

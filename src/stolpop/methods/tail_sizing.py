@@ -1,44 +1,11 @@
-"""
-TailSizing: horizontal tail root chord from Raymer's tail volume coefficient.
-
-    c_HT = S_ht * L_ht / (S_w * cbar_w)
-
-    S_ht   horizontal tail area
-    L_ht   tail arm: wing MAC quarter chord -> tail MAC quarter chord
-    S_w    wing area
-    cbar_w wing mean aerodynamic chord
-
-The tail area is no longer a design variable: for a given wing, tail span,
-taper, sweep and position, the tail root chord is the one that gives the
-required c_HT. Moving the tail aft (longer arm) makes it smaller.
-
-Planform conventions (same as planform.py): straight-tapered halves with a
-straight quarter-chord line, so for a surface with root chord c_r, taper
-ratio lam, span b, quarter-chord sweep L and root leading edge at x_root:
-
-    area        S      = b c_r (1 + lam) / 2
-    MAC         cbar   = (2/3) c_r (1 + lam + lam^2) / (1 + lam)
-    MAC station y_mac  = (b/6) (1 + 2 lam) / (1 + lam)
-    MAC c/4     x_mac  = x_root + c_r/4 + tan(L) y_mac
-
-For the tail, both S_ht and the tail arm depend on the unknown root chord c
-(the arm through its c/4 point), which gives a quadratic:
-
-    S_ht  = k c,          k = b_t (1 + lam_t) / 2
-    L_ht  = d + c/4,      d = x_root_t + tan(L_t) y_mac_t - x_mac_w
-    k c (d + c/4) = c_HT S_w cbar_w = R
-
-    ->  c = 2 ( -d + sqrt(d^2 + R/k) )      (the positive root)
-
-This is explicit and smooth, so the partials are complex-stepped
-(angles are converted with * pi/180: np.radians does not accept complex numbers).
-"""
-
 import numpy as np
 import openmdao.api as om
 
 
 class TailSizing(om.ExplicitComponent):
+    """
+    Computes tail sizing based on tail volume coefficients
+    """
 
     def initialize(self):
         self.options.declare("c_HT", types=float, default=0.70,

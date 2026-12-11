@@ -30,10 +30,11 @@ from optvl import OVLSolver, Differencer
 from stolpop.methods.geometry import GeometryParametrizationComp
 from stolpop.methods.tail_sizing import TailSizing
 from stolpop.methods.mass_raymer import MassProperties
-from stolpop.methods.AeroCondition import AeroCondition, GEOMETRY_INPUTS
+from stolpop.methods.AeroCondition import AeroCondition
 from stolpop.methods.range import Range
 from stolpop.methods.field_performance import FieldPerformance
 from stolpop.utilities.avl_airfoils import geo_file_with_airfoils
+from stolpop.utilities.aero_promotes import aero_promotes
 from stolpop.utilities.plotting import plot_planforms, plot_geometry_3d, plot_sectional_cl, plot_cg, plot_incidence, plot_convergence
 
 
@@ -42,16 +43,6 @@ import matplotlib.pyplot as plt
 
 # Default results folder (repo/scripts/results): the .avl copy with the chosen airfoils goes here
 RESULTS_DIR = Path(__file__).resolve().parents[2] / "scripts" / "results"
-
-# Inputs of AeroCondition that get a different name at the model level
-AERO_ALIASES = {"wing_aincs": "aincs", "Sref": "area"}
-
-
-def aero_promotes(extra):
-    """Promoted inputs of an AeroCondition group: geometry (with aliases) plus condition inputs."""
-    geometry = [(name, AERO_ALIASES[name]) if name in AERO_ALIASES else name for name in GEOMETRY_INPUTS]
-    return geometry + extra
-
 
 class stolProblem():
     """
