@@ -1,0 +1,120 @@
+
+%%% Preamble Requirements %%%
+% \usepackage{geometry}
+% \usepackage{amsfonts}
+% \usepackage{amsmath}
+% \usepackage{amssymb}
+% \usepackage{tikz}
+
+% Optional packages such as sfmath set through python interface
+% \usepackage{}
+
+% \usetikzlibrary{arrows,chains,positioning,scopes,shapes.geometric,shapes.misc,shadows}
+
+%%% End Preamble Requirements %%%
+
+\input{"C:/Users/apain/AppData/Local/Python/pythoncore-3.14-64/Lib/site-packages/pyxdsm/diagram_styles"}
+\begin{tikzpicture}
+
+\matrix[MatrixSetup]{
+%Row 0
+&
+\node [DataIO] (output_ovl) {$\begin{array}{c}\text{geometry}, x_{cg}, \\ \alpha, \delta_{\text{flap}}\end{array}$};&
+\node [DataIO] (output_vlof) {$W, S$};&
+\node [DataIO] (output_stall) {$\delta_{\text{flap}}$};&
+\node [DataIO] (output_cdp) {$\delta_{\text{flap}}$};&
+\node [DataIO] (output_buildup) {$S$};&
+\\
+%Row 1
+\node [DataIO] (left_output_ovl) {$\begin{array}{c}C_L, e, C_m, \\ SM, \delta_e\end{array}$};&
+\node [Function] (ovl) {$\begin{array}{c}1: \\ \text{OptVL} \\ \text{(VLM)}\end{array}$};&
+\node [DataInter] (ovl-vlof) {$C_L$};&
+\node [DataInter] (ovl-stall) {$c_l, c, \delta_e$};&
+\node [DataInter] (ovl-cdp) {$c_l, c, \delta_e$};&
+\node [DataInter] (ovl-buildup) {$C_{D_i}$};&
+\\
+%Row 2
+\node [DataIO] (left_output_vlof) {$V$};&
+&
+\node [Function] (vlof) {$\begin{array}{c}2: \\ \text{Liftoff Speed} \\ \text{(cruise: } V \text{ given)}\end{array}$};&
+\node [DataInter] (vlof-stall) {$V$};&
+\node [DataInter] (vlof-cdp) {$V$};&
+\node [DataInter] (vlof-buildup) {$V$};&
+\\
+%Row 3
+\node [DataIO] (left_output_stall) {$\text{stall margins}$};&
+&
+&
+\node [Function] (stall) {$\begin{array}{c}3: \\ \text{Stall Margins} \\ \text{(NeuralFoil)}\end{array}$};&
+&
+&
+\\
+%Row 4
+&
+&
+&
+&
+\node [Function] (cdp) {$\begin{array}{c}4: \\ \text{Profile Drag} \\ \text{(NeuralFoil)}\end{array}$};&
+\node [DataInter] (cdp-buildup) {$C_{D_p}$};&
+\\
+%Row 5
+\node [DataIO] (left_output_buildup) {$C_{D_0}, C_D$};&
+&
+&
+&
+&
+\node [Function] (buildup) {$\begin{array}{c}5: \\ \text{Drag Build-up}\end{array}$};&
+\\
+%Row 6
+&
+&
+&
+&
+&
+&
+\\
+};
+
+% XDSM process chains
+{ [start chain=process]
+ \begin{pgfonlayer}{process} 
+\chainin (ovl);
+\chainin (vlof) [join=by ProcessHVA];
+\chainin (stall) [join=by ProcessHVA];
+\chainin (cdp) [join=by ProcessHVA];
+\chainin (buildup) [join=by ProcessHVA];
+\end{pgfonlayer}
+}
+
+\begin{pgfonlayer}{data}
+\path
+% Horizontal edges
+(ovl) edge [DataLine] (ovl-vlof)
+(ovl) edge [DataLine] (ovl-stall)
+(ovl) edge [DataLine] (ovl-cdp)
+(ovl) edge [DataLine] (ovl-buildup)
+(vlof) edge [DataLine] (vlof-stall)
+(vlof) edge [DataLine] (vlof-cdp)
+(vlof) edge [DataLine] (vlof-buildup)
+(cdp) edge [DataLine] (cdp-buildup)
+(ovl) edge [DataLine] (left_output_ovl)
+(vlof) edge [DataLine] (left_output_vlof)
+(stall) edge [DataLine] (left_output_stall)
+(buildup) edge [DataLine] (left_output_buildup)
+% Vertical edges
+(ovl-vlof) edge [DataLine] (vlof)
+(ovl-stall) edge [DataLine] (stall)
+(ovl-cdp) edge [DataLine] (cdp)
+(ovl-buildup) edge [DataLine] (buildup)
+(vlof-stall) edge [DataLine] (stall)
+(vlof-cdp) edge [DataLine] (cdp)
+(vlof-buildup) edge [DataLine] (buildup)
+(cdp-buildup) edge [DataLine] (buildup)
+(ovl) edge [DataLine] (output_ovl)
+(vlof) edge [DataLine] (output_vlof)
+(stall) edge [DataLine] (output_stall)
+(cdp) edge [DataLine] (output_cdp)
+(buildup) edge [DataLine] (output_buildup);
+\end{pgfonlayer}
+
+\end{tikzpicture}

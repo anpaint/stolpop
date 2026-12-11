@@ -51,7 +51,7 @@ SECTION
 # Xle Yle Zle Chord Ainc
 0.0 0.0 0.0 1.410 0.0
 NACA
-2412
+4412
 
 CONTROL
 # name gain Xhinge XYZhvec SgnDup
@@ -61,7 +61,7 @@ flap 1.0 0.75 0.0 0.0 0.0 1.0
 SECTION
 0.0 4.8760 0.0 1.410 0.0
 NACA
-2412
+4412
 
 CONTROL
 flap 1.0 0.75 0.0 0.0 0.0 1.0

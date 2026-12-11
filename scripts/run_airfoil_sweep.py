@@ -2,6 +2,8 @@
 
 Usage:
     python scripts/run_airfoil_sweep.py
+    python scripts/run_airfoil_sweep.py --lift [naca2412 ...]   (only the lift distribution
+                                                                plots of the saved cases)
 """
 import copy
 import csv
@@ -165,15 +167,18 @@ def print_objective_and_constraints(path):
             print(f"  {name:<35} [{fmt(entry['value'])}]  {bounds}")
 
 
-def run_case(wing_af):
-    print(f"\n===== {wing_af.upper()} =====")
-    # Set Options for Wing
+def case_stol_options(wing_af):
+    """stol_base with the airfoils (and t/c) of one case."""
     options = copy.deepcopy(stol_base)
-
-    # Set From Current Airfoil
     options.airfoil_wing = asb.Airfoil(wing_af)
     options.airfoil_tail = asb.Airfoil(TAIL_AIRFOIL)
     options.t_c = int(wing_af[-2:]) / 100
+    return options
+
+
+def run_case(wing_af):
+    print(f"\n===== {wing_af.upper()} =====")
+    options = case_stol_options(wing_af)
 
     case_dir = OUT_DIR / wing_af
     case_dir.mkdir(parents=True, exist_ok=True)
@@ -289,7 +294,88 @@ def plot_convergence_comparison(names):
     fig.savefig(OUT_DIR / "convergence_comparison.png", dpi=300)
     plt.close(fig)
 
+LIFT_CONDITIONS = (("cruise", "Cruise"), ("lowspeed", "Lowspeed"))
+LIFT_SURFACES = (("Wing", "wing", "span", "-"), ("Tail", "tail", "tail_b", "--"))
+
+
+def lift_distribution_case(name):
+    """
+    One case: run the model at <case>/design.json with the sweep's options, save the
+    2x2 figure of plot_lift_distribution.py (with elliptic) to <case>/lift_distribution.png
+    and the curves to <case>/lift_distribution.npz for the comparison plot.
+    """
+    from plot_lift_distribution import run_saved_design, plot_lift_distribution, full_span
+
+    prob = run_saved_design(OUT_DIR / name, copy.deepcopy(problem_options),
+                            case_stol_options(name), copy.deepcopy(solver_options))
+    plot_lift_distribution(prob, OUT_DIR / name / "lift_distribution.png", title=name.upper())
+
+    data = {}
+    for condition, _ in LIFT_CONDITIONS:
+        for surf_name, surf, span_name, _ in LIFT_SURFACES:
+            eta, cl, clc = full_span(prob, condition, surf_name, surf, span_name)
+            data.update({f"{condition}_{surf}_eta": eta, f"{condition}_{surf}_cl": cl,
+                         f"{condition}_{surf}_clc": clc})
+    np.savez(OUT_DIR / name / "lift_distribution.npz", **data)
+
+
+def plot_lift_distributions(names):
+    """
+    c_l and c_l*c over the span (wing solid, tail dashed) for each case:
+        <case>/lift_distribution.png       2x2 figure per case (with elliptic)
+        lift_distribution_comparison.png   all cases overlaid, one color per airfoil
+    Each case runs in its own Python process: every case loads new copies of the OptVL
+    library, which otherwise pile up in one process and can run out of memory.
+    """
+    import subprocess
+
+    for name in names:
+        subprocess.run([sys.executable, __file__, "--lift-case", name], check=True)
+
+    fig, axes = plt.subplots(2, 2, figsize=(12, 8), sharex=True)
+    for i, name in enumerate(names):
+        data = np.load(OUT_DIR / name / "lift_distribution.npz")
+        for col, (condition, _) in enumerate(LIFT_CONDITIONS):
+            for _, surf, _, style in LIFT_SURFACES:
+                eta = data[f"{condition}_{surf}_eta"]
+                label = name.upper() if surf == "wing" else None
+                axes[0, col].plot(eta, data[f"{condition}_{surf}_cl"], style, color=f"C{i}", label=label)
+                axes[1, col].plot(eta, data[f"{condition}_{surf}_clc"], style, color=f"C{i}", label=label)
+
+    conditions = LIFT_CONDITIONS
+
+    for col, (_, cond_label) in enumerate(conditions):
+        axes[0, col].set_title(f"{cond_label}: Sectional Lift Coefficient")
+        axes[1, col].set_title(f"{cond_label}: Lift Distribution")
+        axes[1, col].set_xlabel(r"$\eta$")
+    for ax in axes.flat:
+        ax.axhline(0.0, color="0.6", lw=0.6)
+        ax.set_xlim(-1.0, 1.0)
+    axes[0, 0].set_ylabel(r"$c_l$")
+    axes[1, 0].set_ylabel(r"$c_l \, c$ [m]")
+
+    # Legend: airfoil colors + line style key
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    handles += [plt.Line2D([], [], color="k", ls="-"), plt.Line2D([], [], color="k", ls="--")]
+    labels += ["Wing", "Horizontal Stabilizer"]
+    axes[0, 0].legend(handles, labels, fontsize=9)
+
+    fig.tight_layout()
+    fig.savefig(OUT_DIR / "lift_distribution_comparison.png", dpi=300)
+    plt.close(fig)
+    print(f"Saved {OUT_DIR / 'lift_distribution_comparison.png'}")
+
+
 def main():
+    # Only the lift distribution plots of saved cases (no optimization):
+    #   python scripts/run_airfoil_sweep.py --lift [naca2412 naca4412 ...]
+    if sys.argv[1:2] == ["--lift"]:
+        plot_lift_distributions(sys.argv[2:] or WING_AIRFOILS)
+        return
+    if sys.argv[1:2] == ["--lift-case"]:  # one case, called by plot_lift_distributions
+        lift_distribution_case(sys.argv[2])
+        return
+
     results, failures = {}, {}
     for wing_af in WING_AIRFOILS:
         try:
@@ -301,6 +387,7 @@ def main():
     if results:
         plot_comparison(results)
         plot_convergence_comparison(list(results))
+        plot_lift_distributions(list(results))
         make_table(results)
         for name in results:
             print(f"\n===== {name.upper()} =====", end="")

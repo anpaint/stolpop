@@ -142,7 +142,6 @@ class AeroCondition(om.Group):
             self.connect("ovl.tail_chord", "stall_tail.chord")
 
         # ---------------- Profile drag of each surface ---------------- #
-        # Flap is retracted in cruise: leave "deflection" unconnected (default 0)
         wing_promotes = ["V", "Sref", ("hinge_x", "flaphinge_x")]
         if lowspeed:
             wing_promotes.append(("deflection", "delta_flap"))

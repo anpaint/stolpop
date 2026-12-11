@@ -9,15 +9,6 @@ from .neuralfoil_tools import airfoil_with_control, run_neuralfoil, first_stall_
 def polar_cd_at_cl(cl_polar, cd_polar, cl_target, alpha_grid):
     """
     cd and dcd/dcl at a target cl, from one strip's NeuralFoil polar.
-
-    Args:
-        cl_polar:   cl over the alpha grid (increasing alpha)
-        cd_polar:   cd over the alpha grid
-        cl_target:  cl to evaluate at (from OptVL)
-        alpha_grid: angles of attack of the polar [deg]
-
-    Returns:
-        cd, dcd_dcl
     """
     # Pre-stall
     i_neg, i_pos = first_stall_indices(cl_polar, alpha_grid)

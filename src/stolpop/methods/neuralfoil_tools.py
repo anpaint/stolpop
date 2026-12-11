@@ -54,7 +54,7 @@ def first_stall_indices(cl_curve: np.ndarray, alpha_grid: np.ndarray, drop_tol: 
 
 def smooth_max(x: np.ndarray, ks_rho: float, axis: int = -1) -> np.ndarray:
     """
-    Kreisselmeier-Steinhauser (KS) smooth maximum along one axis.
+    Kreisselmeier-Steinhauser (KS) smooth maximum along one axis
 
         KS(x) = max(x) + (1/rho) * ln( sum( exp(rho * (x - max(x))) ) )
     """
