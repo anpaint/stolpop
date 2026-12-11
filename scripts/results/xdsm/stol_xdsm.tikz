@@ -14,6 +14,8 @@
 %%% End Preamble Requirements %%%
 
 \input{"C:/Users/apain/AppData/Local/Python/pythoncore-3.14-64/Lib/site-packages/pyxdsm/diagram_styles"}
+\definecolor{objconred}{HTML}{FF9D9A}
+\tikzstyle{ConstraintFunction} = [\compShape,draw,fill=objconred!\fillOpacity,inner sep=6pt,minimum height=1cm,text badly centered]
 \begin{tikzpicture}
 
 \matrix[MatrixSetup]{
@@ -24,28 +26,31 @@
 &
 \node [DataIO] (output_mass) {$V_{cr}, N_z, m_{fuel}, \text{fuselage}$};&
 \node [DataIO] (output_cruise) {$V_{cr}, \rho_{cr}, \text{airfoils}$};&
+\node [DataIO] (output_lift) {$V_{cr}, \rho_{cr}$};&
 \node [DataIO] (output_low) {$\rho_{SL}, \text{airfoils}$};&
-&
+\node [DataIO] (output_range) {$\eta_p, SFC, m_{fuel}$};&
 \node [DataIO] (output_field) {$T, \mu_{roll}, \mu_{brake}$};&
 &
 \\
 %Row 1
 \node [DataIO] (left_output_opt) {$x^*$};&
-\node [Optimization] (opt) {$\begin{array}{c}0, 9 \to 1: \\ \text{Optimizer (SLSQP)}\end{array}$};&
+\node [Optimization] (opt) {$\begin{array}{c}0, 10 \to 1: \\ \text{Optimizer (SLSQP)}\end{array}$};&
 \node [DataInter] (opt-tail) {$\begin{array}{c}b, c_r, \lambda, \Lambda, \\ b_t, \lambda_t, \Lambda_t, x_w, x_t\end{array}$};&
-\node [DataInter] (opt-geom) {$\begin{array}{c}b, c_r, \lambda, \Lambda, x_w, \\ b_t, \lambda_t, \Lambda_t, x_t, \\ x_{h,flap}, x_{h,elev}\end{array}$};&
+\node [DataInter] (opt-geom) {$\begin{array}{c}b, c_r, \lambda, \Lambda, x_w, \\ b_t, \lambda_t, \Lambda_t, x_t, \\ c_f/c, c_e/c\end{array}$};&
 \node [DataInter] (opt-mass) {$\lambda, \Lambda, \lambda_t, \Lambda_t$};&
-\node [DataInter] (opt-cruise) {$\begin{array}{c}\alpha_{cr}, \delta_{e,cr}, \\ \theta_{inc}\end{array}$};&
-\node [DataInter] (opt-low) {$\begin{array}{c}\alpha_{low}, \delta_{flap}, \delta_{e,low}, \\ \theta_{inc}\end{array}$};&
+\node [DataInter] (opt-cruise) {$\begin{array}{c}\alpha_{cr}, \delta_{e,cr}, \\ \alpha_{inc}\end{array}$};&
+&
+\node [DataInter] (opt-low) {$\begin{array}{c}\alpha_{low}, \delta_{flap}, \delta_{e,low}, \\ \alpha_{inc}\end{array}$};&
 &
 &
-\node [DataInter] (opt-cons) {$\theta_{inc}, x_w, x_t, \ldots$};&
+\node [DataInter] (opt-cons) {$\begin{array}{c}x_w, x_t, c_r, \\ b_t, \alpha_{inc}\end{array}$};&
 \\
 %Row 2
 &
 &
-\node [Function] (tail) {$\begin{array}{c}1: \\ \text{Tail sizing} \\ (c_{HT}\ \text{volume coeff.})\end{array}$};&
+\node [Function] (tail) {$\begin{array}{c}1: \\ \text{Tail Sizing} \\ (c_{HT}\ \text{volume coeff.})\end{array}$};&
 \node [DataInter] (tail-geom) {$c_{r,t}$};&
+&
 &
 &
 &
@@ -57,25 +62,27 @@
 &
 &
 &
-\node [Function] (geom) {$\begin{array}{c}2: \\ \text{Geometry} \\ \text{parametrization}\end{array}$};&
+\node [Function] (geom) {$\begin{array}{c}2: \\ \text{Geometry} \\ \text{Parametrization}\end{array}$};&
 \node [DataInter] (geom-mass) {$\text{planform}$};&
-\node [DataInter] (geom-cruise) {$\text{planform, span}$};&
-\node [DataInter] (geom-low) {$\text{planform, span}$};&
+\node [DataInter] (geom-cruise) {$\text{planform}$};&
 &
+\node [DataInter] (geom-low) {$\text{planform}$};&
 &
-&
+\node [DataInter] (geom-field) {$b$};&
+\node [DataInter] (geom-cons) {$b$};&
 \\
 %Row 4
 &
+\node [DataInter] (mass-opt) {$W \leq W_{LSA}$};&
 &
 &
-&
-\node [Function] (mass) {$\begin{array}{c}3: \\ \text{Mass properties} \\ \text{(Raymer)}\end{array}$};&
+\node [Function] (mass) {$\begin{array}{c}3: \\ \text{Mass Properties} \\ \text{(Raymer)}\end{array}$};&
 \node [DataInter] (mass-cruise) {$S, x_{cg}$};&
+\node [DataInter] (mass-lift) {$W, S$};&
 \node [DataInter] (mass-low) {$W, S, x_{cg}$};&
 \node [DataInter] (mass-range) {$W$};&
 \node [DataInter] (mass-field) {$W, S$};&
-\node [DataInter] (mass-cons) {$W, S$};&
+\node [DataInter] (mass-cons) {$S, S_t$};&
 \\
 %Row 5
 &
@@ -83,25 +90,40 @@
 &
 &
 &
-\node [Function] (cruise) {$\begin{array}{c}4: \\ \text{Cruise aero} \\ \text{OptVL + NeuralFoil drag}\end{array}$};&
+\node [Function] (cruise) {$\begin{array}{c}4: \\ \text{Cruise Aero} \\ \text{OptVL + NeuralFoil drag}\end{array}$};&
+\node [DataInter] (cruise-lift) {$C_L$};&
 &
-\node [DataInter] (cruise-range) {$C_{L}, C_{D}$};&
+\node [DataInter] (cruise-range) {$C_L, C_D$};&
 &
-\node [DataInter] (cruise-cons) {$C_{L}$};&
+&
 \\
 %Row 6
+&
+\node [DataInter] (lift-opt) {$L - W = 0$};&
+&
+&
+&
+&
+\node [ConstraintFunction] (lift) {$\begin{array}{c}5: \\ \text{Cruise Lift}\end{array}$};&
+&
+&
+&
+&
+\\
+%Row 7
 &
 \node [DataInter] (low-opt) {$\begin{array}{c}C_{m,low} = 0, \\ SM_{low} \geq SM_{min}, \\ \text{stall margins} \leq 0\end{array}$};&
 &
 &
 &
 &
-\node [Function] (low) {$\begin{array}{c}5: \\ \text{Low-speed aero} \\ \text{OptVL + NeuralFoil} \\ \text{stall, drag, } V_{LOF}\end{array}$};&
 &
-\node [DataInter] (low-field) {$C_{L}, C_{D_0}, e, V_{LOF}$};&
+\node [Function] (low) {$\begin{array}{c}6: \\ \text{Lowspeed Aero} \\ \text{OptVL + NeuralFoil} \\ \text{stall, drag, } V_{LOF}\end{array}$};&
+&
+\node [DataInter] (low-field) {$C_L, C_D, e, V_{LOF}$};&
 &
 \\
-%Row 7
+%Row 8
 &
 \node [DataInter] (range-opt) {$R \geq R_{min}$};&
 &
@@ -109,25 +131,14 @@
 &
 &
 &
-\node [Function] (range) {$\begin{array}{c}6: \\ \text{Range (Breguet)}\end{array}$};&
 &
+\node [ConstraintFunction] (range) {$\begin{array}{c}7: \\ \text{Range (Breguet)}\end{array}$};&
 &
-\\
-%Row 8
-&
-\node [DataInter] (field-opt) {$f = d_{TO} + d_{L}$};&
-&
-&
-&
-&
-&
-&
-\node [Function] (field) {$\begin{array}{c}7: \\ \text{Field performance} \\ \text{takeoff + landing}\end{array}$};&
 &
 \\
 %Row 9
 &
-\node [DataInter] (cons-opt) {$\begin{array}{c}L/W = 1,\ W/S \geq (W/S)_{min}, \\ \text{gap} \geq 0,\ \text{length} \leq l_{max}, \\ \Delta\theta_{inc} \leq 0\end{array}$};&
+\node [DataInter] (field-opt) {$f = S_T + S_L$};&
 &
 &
 &
@@ -135,9 +146,24 @@
 &
 &
 &
-\node [Function] (cons) {$\begin{array}{c}8: \\ \text{Geometric and} \\ \text{level-flight constraints}\end{array}$};&
+\node [ConstraintFunction] (field) {$\begin{array}{c}8: \\ \text{Field Performance} \\ \text{takeoff + landing}\end{array}$};&
+&
 \\
 %Row 10
+&
+\node [DataInter] (cons-opt) {$\begin{array}{c}\text{gap} \geq 0,\ \text{length} \leq l_{max}, \\ AR \leq AR_{max},\ AR_t \leq AR_{t,max}, \\ \Delta\alpha_{inc} \leq 0\end{array}$};&
+&
+&
+&
+&
+&
+&
+&
+&
+\node [ConstraintFunction] (cons) {$\begin{array}{c}9: \\ \text{Geometric} \\ \text{Constraints}\end{array}$};&
+\\
+%Row 11
+&
 &
 &
 &
@@ -159,6 +185,7 @@
 \chainin (geom) [join=by ProcessHVA];
 \chainin (mass) [join=by ProcessHVA];
 \chainin (cruise) [join=by ProcessHVA];
+\chainin (lift) [join=by ProcessHVA];
 \chainin (low) [join=by ProcessHVA];
 \chainin (range) [join=by ProcessHVA];
 \chainin (field) [join=by ProcessHVA];
@@ -181,15 +208,20 @@
 (geom) edge [DataLine] (geom-mass)
 (geom) edge [DataLine] (geom-cruise)
 (geom) edge [DataLine] (geom-low)
+(geom) edge [DataLine] (geom-field)
+(geom) edge [DataLine] (geom-cons)
 (mass) edge [DataLine] (mass-cruise)
+(mass) edge [DataLine] (mass-lift)
 (mass) edge [DataLine] (mass-low)
 (mass) edge [DataLine] (mass-range)
 (mass) edge [DataLine] (mass-field)
 (mass) edge [DataLine] (mass-cons)
+(cruise) edge [DataLine] (cruise-lift)
 (cruise) edge [DataLine] (cruise-range)
-(cruise) edge [DataLine] (cruise-cons)
 (low) edge [DataLine] (low-field)
+(mass) edge [DataLine] (mass-opt)
 (cruise) edge [DataLine] (cruise-opt)
+(lift) edge [DataLine] (lift-opt)
 (low) edge [DataLine] (low-opt)
 (range) edge [DataLine] (range-opt)
 (field) edge [DataLine] (field-opt)
@@ -207,15 +239,20 @@
 (geom-mass) edge [DataLine] (mass)
 (geom-cruise) edge [DataLine] (cruise)
 (geom-low) edge [DataLine] (low)
+(geom-field) edge [DataLine] (field)
+(geom-cons) edge [DataLine] (cons)
 (mass-cruise) edge [DataLine] (cruise)
+(mass-lift) edge [DataLine] (lift)
 (mass-low) edge [DataLine] (low)
 (mass-range) edge [DataLine] (range)
 (mass-field) edge [DataLine] (field)
 (mass-cons) edge [DataLine] (cons)
+(cruise-lift) edge [DataLine] (lift)
 (cruise-range) edge [DataLine] (range)
-(cruise-cons) edge [DataLine] (cons)
 (low-field) edge [DataLine] (field)
+(mass-opt) edge [DataLine] (opt)
 (cruise-opt) edge [DataLine] (opt)
+(lift-opt) edge [DataLine] (opt)
 (low-opt) edge [DataLine] (opt)
 (range-opt) edge [DataLine] (opt)
 (field-opt) edge [DataLine] (opt)
@@ -223,7 +260,9 @@
 (opt) edge [DataLine] (output_opt)
 (mass) edge [DataLine] (output_mass)
 (cruise) edge [DataLine] (output_cruise)
+(lift) edge [DataLine] (output_lift)
 (low) edge [DataLine] (output_low)
+(range) edge [DataLine] (output_range)
 (field) edge [DataLine] (output_field);
 \end{pgfonlayer}
 
