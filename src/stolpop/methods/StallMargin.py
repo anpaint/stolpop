@@ -18,10 +18,12 @@ strips use the clean airfoil.
 
 Derivatives
 -----------
-NeuralFoil is plain NumPy, so the partials are finite differences done by hand.
-Every strip only depends on its own Reynolds number, so ONE extra NeuralFoil
-call (all strips perturbed at once) gives the whole diagonal d(cl_max)/dRe.
-Two more calls give the derivatives with respect to the deflection and hinge.
+Complex step for cl, chord and V: NeuralFoil is plain NumPy and takes a complex
+Reynolds number. Every strip only depends on its own cl and chord, so ONE complex
+evaluation with all strips perturbed at once gives the whole diagonal.
+
+Finite differences for deflection and hinge_x: they change the airfoil shape, and
+AeroSandbox's flap geometry / NeuralFoil's shape fit do not accept complex numbers.
 """
 
 import numpy as np
@@ -50,8 +52,8 @@ class StallMargin(om.ExplicitComponent):
         self.options.declare("alpha_grid", types=np.ndarray, default=np.arange(-20.0, 22.0 + 1e-9, 0.5))
         self.options.declare("ks_rho", types=float, default=100.0)
 
-        # Relative FD step in Re, absolute FD steps in deflection [deg] and hinge [x/c]
-        self.options.declare("fd_rel_Re", types=float, default=1e-4)
+        # Complex step size, and FD steps in deflection [deg] and hinge [x/c]
+        self.options.declare("cs_step", types=float, default=1e-30)
         self.options.declare("fd_deflection", types=float, default=1e-3)
         self.options.declare("fd_hinge", types=float, default=1e-4)
 
@@ -73,11 +75,13 @@ class StallMargin(om.ExplicitComponent):
 
         # Partials. Diagonal blocks: each strip depends only on its own cl and chord.
         diag = np.arange(n)
-        self.declare_partials("margin_max", "cl", rows=diag, cols=diag, val=1.0)   # constant
-        self.declare_partials("margin_min", "cl", rows=diag, cols=diag, val=-1.0)  # constant
-        for out in ("cl_max", "cl_min", "margin_max", "margin_min"):
+        for out in ("margin_max", "margin_min"):
+            self.declare_partials(out, "cl", rows=diag, cols=diag)
+        for out in self.OUTPUTS:
             self.declare_partials(out, "chord", rows=diag, cols=diag)
             self.declare_partials(out, ["V", "deflection", "hinge_x"])
+
+    OUTPUTS = ("cl_max", "cl_min", "margin_max", "margin_min")
 
     # ------------------------------------------------------------------ #
     def _section_limits(self, Re, deflection, hinge_x):
@@ -98,8 +102,9 @@ class StallMargin(om.ExplicitComponent):
         ks_rho = self.options["ks_rho"]
         n_alpha = len(alpha_grid)
 
-        cl_max = np.zeros(len(Re))
-        cl_min = np.zeros(len(Re))
+        # complex when Re carries a complex step
+        cl_max = np.zeros(len(Re), dtype=Re.dtype)
+        cl_min = np.zeros(len(Re), dtype=Re.dtype)
 
         # One batched NeuralFoil call per airfoil shape (clean / deflected)
         groups = [(~deflected, airfoil_with_control(airfoil, 0.0, hinge_x)),
@@ -121,8 +126,8 @@ class StallMargin(om.ExplicitComponent):
             # Smooth max/min over the attached branch only (first negative to
             # first positive stall), so a post-stall bump of the lift curve
             # cannot set cl_max
-            cl_max_group = np.zeros(n_strip)
-            cl_min_group = np.zeros(n_strip)
+            cl_max_group = np.zeros(n_strip, dtype=cl_curve.dtype)
+            cl_min_group = np.zeros(n_strip, dtype=cl_curve.dtype)
             for k in range(n_strip):
                 i_neg, i_pos = first_stall_indices(cl_curve[k], alpha_grid)
                 branch = cl_curve[k, i_neg:i_pos + 1]
@@ -134,69 +139,39 @@ class StallMargin(om.ExplicitComponent):
 
         return cl_max, cl_min
 
-    def _reynolds(self, inputs):
-        return self.options["rho"] * inputs["V"][0] * inputs["chord"] / self.options["mu"]
+    def _evaluate(self, cl, chord, V, deflection, hinge_x):
+        """All outputs as a dict. cl, chord and V may be complex (complex step)."""
+        Re = self.options["rho"] * V * chord / self.options["mu"]
+        cl_max, cl_min = self._section_limits(Re, deflection, hinge_x)
+        return {"cl_max": cl_max, "cl_min": cl_min,
+                "margin_max": cl - cl_max, "margin_min": cl_min - cl}
+
+    @staticmethod
+    def _values(inputs):
+        return {"cl": inputs["cl"], "chord": inputs["chord"], "V": inputs["V"][0],
+                "deflection": inputs["deflection"][0], "hinge_x": inputs["hinge_x"][0]}
 
     # ------------------------------------------------------------------ #
     def compute(self, inputs, outputs):
-        Re = self._reynolds(inputs)
-        cl_max, cl_min = self._section_limits(Re, inputs["deflection"][0], inputs["hinge_x"][0])
-
-        outputs["cl_max"] = cl_max
-        outputs["cl_min"] = cl_min
-        outputs["margin_max"] = inputs["cl"] - cl_max
-        outputs["margin_min"] = cl_min - inputs["cl"]
+        for name, value in self._evaluate(**self._values(inputs)).items():
+            outputs[name] = value
 
     def compute_partials(self, inputs, partials):
         opt = self.options
-        chord = inputs["chord"]
-        V = inputs["V"][0]
-        deflection = inputs["deflection"][0]
-        hinge_x = inputs["hinge_x"][0]
+        x = self._values(inputs)
 
-        Re = self._reynolds(inputs)
-        base_max, base_min = self._section_limits(Re, deflection, hinge_x)
+        # --- Complex step: cl, chord (all strips at once, they are independent) and V --- #
+        h = opt["cs_step"]
+        for name, outs in (("cl", ("margin_max", "margin_min")),
+                           ("chord", self.OUTPUTS),
+                           ("V", self.OUTPUTS)):
+            result = self._evaluate(**{**x, name: x[name] + 1j * h})
+            for out in outs:
+                partials[out, name] = np.imag(result[out]) / h
 
-        # --- Reynolds number: all strips perturbed together (they are independent) --- #
-        dRe = opt["fd_rel_Re"] * Re
-        pert_max, pert_min = self._section_limits(Re + dRe, deflection, hinge_x)
-        dmax_dRe = (pert_max - base_max) / dRe
-        dmin_dRe = (pert_min - base_min) / dRe
-
-        # Re = rho * V * c / mu  ->  dRe/dc = Re/c,  dRe/dV = Re/V
-        dmax_dchord = dmax_dRe * Re / chord
-        dmin_dchord = dmin_dRe * Re / chord
-        dmax_dV = dmax_dRe * Re / V
-        dmin_dV = dmin_dRe * Re / V
-
-        # --- Deflection and hinge: one scalar each --- #
-        h = opt["fd_deflection"]
-        pert_max, pert_min = self._section_limits(Re, deflection + h, hinge_x)
-        dmax_ddefl = (pert_max - base_max) / h
-        dmin_ddefl = (pert_min - base_min) / h
-
-        h = opt["fd_hinge"]
-        pert_max, pert_min = self._section_limits(Re, deflection, hinge_x + h)
-        dmax_dhinge = (pert_max - base_max) / h
-        dmin_dhinge = (pert_min - base_min) / h
-
-        # --- Fill the Jacobian --- #
-        # cl_max and cl_min
-        partials["cl_max", "chord"] = dmax_dchord
-        partials["cl_min", "chord"] = dmin_dchord
-        partials["cl_max", "V"] = dmax_dV
-        partials["cl_min", "V"] = dmin_dV
-        partials["cl_max", "deflection"] = dmax_ddefl
-        partials["cl_min", "deflection"] = dmin_ddefl
-        partials["cl_max", "hinge_x"] = dmax_dhinge
-        partials["cl_min", "hinge_x"] = dmin_dhinge
-
-        # margin_max = cl - cl_max   and   margin_min = cl_min - cl
-        partials["margin_max", "chord"] = -dmax_dchord
-        partials["margin_min", "chord"] = dmin_dchord
-        partials["margin_max", "V"] = -dmax_dV
-        partials["margin_min", "V"] = dmin_dV
-        partials["margin_max", "deflection"] = -dmax_ddefl
-        partials["margin_min", "deflection"] = dmin_ddefl
-        partials["margin_max", "hinge_x"] = -dmax_dhinge
-        partials["margin_min", "hinge_x"] = dmin_dhinge
+        # --- Finite differences: deflection and hinge (they change the airfoil shape) --- #
+        base = self._evaluate(**x)
+        for name, step in (("deflection", opt["fd_deflection"]), ("hinge_x", opt["fd_hinge"])):
+            result = self._evaluate(**{**x, name: x[name] + step})
+            for out in self.OUTPUTS:
+                partials[out, name] = (result[out] - base[out]) / step

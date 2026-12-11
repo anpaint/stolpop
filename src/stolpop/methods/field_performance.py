@@ -1,6 +1,5 @@
 import numpy as np
 import openmdao.api as om
-import jax.numpy as jnp
 
 # NOTE: This will needed to be messed around with to see where the inputs are coming from in the entire structure, mainly e and alpha ground.
 
@@ -8,9 +7,11 @@ import jax.numpy as jnp
 
 
 
-class FieldPerformance(om.JaxExplicitComponent):
+class FieldPerformance(om.ExplicitComponent):
     """
     Total takeoff and landing distance class
+
+    Derivatives: complex step.
     """
     
     def initialize(self):
@@ -35,18 +36,18 @@ class FieldPerformance(om.JaxExplicitComponent):
         self.add_input("span"  , units = "m", desc = "Wing Span" )
         self.add_input("v_lowspeed", units = "m/s", desc = "Speed at Lowspeed Takeoff")
         self.add_output("total_distance", desc="Combined Distance of Landing and Takeoff Rolls", units = "m")
-      
-    def get_self_statics(self): 
-        return (
-            self.options["thrust"],
-            self.options["mu_roll"],
-            self.options["mu_brake"],
-            self.options["wing_height"],
-            self.options["density"]
-        )
 
-    def compute_primal(self, weight, CL, CD, e, Sref, span, v_lowspeed):
-        
+        self.declare_partials("*", "*", method="cs")
+
+    def compute(self, inputs, outputs):
+        weight = inputs["weight"]
+        CL = inputs["CL"]
+        CD = inputs["CD"]
+        e = inputs["e"]
+        Sref = inputs["Sref"]
+        span = inputs["span"]
+        v_lowspeed = inputs["v_lowspeed"]
+
         # Given Parameters
         T = self.options["thrust"]
         mu = self.options["mu_roll"]
@@ -69,7 +70,7 @@ class FieldPerformance(om.JaxExplicitComponent):
         KA = rho / (2*(weight/Sref)) * (mu*CL - CD - Kg*CL**2)
 
         # Calculate Ground Roll - Vi = 0
-        Sg = (1/(2*g*KA)) * jnp.log((KT+KA*v_lowspeed**2) / KT)
+        Sg = (1/(2*g*KA)) * np.log((KT+KA*v_lowspeed**2) / KT)
 
 
         # Calculate Takeoff Distance --> Function of Stall Speed and rolling coefficient 
@@ -77,7 +78,5 @@ class FieldPerformance(om.JaxExplicitComponent):
 
         G = 0 # Zero Gradient --> Assume Flat Field
         Sb = v_lowspeed**2 / (2*g*(mu_b+G))
-        total_distance = Sg+Sb
-        
-        return total_distance
+        outputs["total_distance"] = Sg+Sb
         

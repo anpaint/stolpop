@@ -1,12 +1,13 @@
 import numpy as np
 import openmdao.api as om
-import jax.numpy as jnp
 
 
 
-class MassProperties(om.JaxExplicitComponent):
+class MassProperties(om.ExplicitComponent):
     """
     Mass properties class
+
+    Derivatives: complex step.
     """
 
     def initialize(self):
@@ -39,15 +40,8 @@ class MassProperties(om.JaxExplicitComponent):
         self.add_output("tail_mass", desc ="Tail Mass", units = "kg")
         self.add_output("tail_x_cg", desc ="Tail Cg Location", units = "m")
 
-    def get_self_statics(self): 
-            return (
-            self.options["density"],
-            self.options["tail_density"],
-            self.options["wing_x_offset"],
-            self.options["tail_x_offset"],
-            self.options["airplane_mass"],
-            self.options["airplane_x_cg"],
-            )
+        self.declare_partials("*", "*", method="cs")
+
 
     def _surface(self, xles, yles, chords, density):
         """
@@ -73,13 +67,16 @@ class MassProperties(om.JaxExplicitComponent):
         moment = (A*(s**2 * dy**4/4 + 2*s*c1*dy**3/3 + c1**2 * dy**2/2)
                   + B*vol)
 
-        half_mass = density*k*t*jnp.sum(vol)
-        x_cg = jnp.sum(moment) / jnp.sum(vol)
-        area = 2.0*jnp.sum(0.5*(chords[1:] + c1)*dy)
+        half_mass = density*k*t*np.sum(vol)
+        x_cg = np.sum(moment) / np.sum(vol)
+        area = 2.0*np.sum(0.5*(chords[1:] + c1)*dy)
 
         return 2.0*half_mass, x_cg, area
     
-    def compute_primal(self, xles, yles, chords, tail_xles, tail_yles, tail_chords, x_cg_offset):
+    def compute(self, inputs, outputs):
+        xles, yles, chords = inputs["xles"], inputs["yles"], inputs["chords"]
+        tail_xles, tail_yles, tail_chords = inputs["tail_xles"], inputs["tail_yles"], inputs["tail_chords"]
+        x_cg_offset = inputs["x_cg_offset"]
         g = 9.81
 
         wing_mass, wing_x, wing_area = self._surface(xles, yles, chords, self.options["density"])
@@ -89,17 +86,15 @@ class MassProperties(om.JaxExplicitComponent):
         t_x = t_x + self.options["tail_x_offset"]
 
         # Fixed mass (fuselage, engine, etc.): an option, not an input, so it is
-        # read from self.options (it is listed in get_self_statics for JAX)
+        # read from self.options
         fus_mass = self.options["airplane_mass"]
         fus_x = self.options["airplane_x_cg"]
 
         total = wing_mass + t_mass + fus_mass
 
-        x_cg = jnp.atleast_1d((wing_mass*wing_x + t_mass*t_x + fus_mass*fus_x) / total) + x_cg_offset
-        weight = jnp.atleast_1d(total*g)
-        area = jnp.atleast_1d(wing_area)
-        tail_area = jnp.atleast_1d(t_area)
-        tail_mass = jnp.atleast_1d(t_mass)
-        tail_x_cg = jnp.atleast_1d(t_x)
-
-        return x_cg, weight, area, tail_area, tail_mass, tail_x_cg
+        outputs["x_cg"] = (wing_mass*wing_x + t_mass*t_x + fus_mass*fus_x) / total + x_cg_offset
+        outputs["weight"] = total*g
+        outputs["area"] = wing_area
+        outputs["tail_area"] = t_area
+        outputs["tail_mass"] = t_mass
+        outputs["tail_x_cg"] = t_x

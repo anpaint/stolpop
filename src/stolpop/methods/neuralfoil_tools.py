@@ -1,3 +1,12 @@
+"""
+NeuralFoil helpers shared by StallMargin and SurfaceProfileDrag.
+
+Complex step: NeuralFoil itself accepts a complex Reynolds number, and the helpers
+below make every comparison (stall detection, KS shift) on the REAL part only, so a
+complex step never changes which branch is taken. The airfoil geometry
+(airfoil_with_control) is the exception, see there.
+"""
+
 import numpy as np
 import neuralfoil as nf
 import aerosandbox as asb
@@ -6,6 +15,9 @@ import aerosandbox as asb
 def airfoil_with_control(airfoil: asb.Airfoil, deflection: float, hinge_x: float) -> asb.Airfoil:
     """
     Deflected the airfoil with specified control surface
+
+    Not complex-step safe (AeroSandbox's geometry and NeuralFoil's Kulfan fit are not),
+    so derivatives with respect to deflection and hinge_x are finite differences.
     """
     return airfoil.add_control_surface(deflection=float(deflection), hinge_point_x=float(hinge_x))
 
@@ -30,6 +42,7 @@ def first_stall_indices(cl_curve: np.ndarray, alpha_grid: np.ndarray, drop_tol: 
 
     Positive stall is first Cl after a drop of drop_tol
     """
+    cl_curve = np.real(cl_curve)  # decide on the real part (complex step)
 
     i_start = int(np.argmin(np.abs(alpha_grid)))  # grid point closest to alpha = 0
 
@@ -57,9 +70,12 @@ def smooth_max(x: np.ndarray, ks_rho: float, axis: int = -1) -> np.ndarray:
     Kreisselmeier-Steinhauser (KS) smooth maximum along one axis
 
         KS(x) = max(x) + (1/rho) * ln( sum( exp(rho * (x - max(x))) ) )
+
+    The shift max(x) only keeps exp() from overflowing; any constant gives the same
+    KS value, so it is taken from the real part (complex step).
     """
 
-    x_max = np.max(x, axis=axis, keepdims=True)
+    x_max = np.max(np.real(x), axis=axis, keepdims=True)
     ks = x_max + np.log(np.sum(np.exp(ks_rho * (x - x_max)), axis=axis, keepdims=True)) / ks_rho
-    
+
     return np.squeeze(ks, axis=axis)

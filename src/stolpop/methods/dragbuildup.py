@@ -8,7 +8,7 @@ from .neuralfoil_tools import airfoil_with_control, run_neuralfoil, first_stall_
 
 def polar_cd_at_cl(cl_polar, cd_polar, cl_target, alpha_grid):
     """
-    cd and dcd/dcl at a target cl, from one strip's NeuralFoil polar.
+    cd at a target cl, from one strip's NeuralFoil polar.
     """
     # Pre-stall
     i_neg, i_pos = first_stall_indices(cl_polar, alpha_grid)
@@ -34,16 +34,22 @@ def polar_cd_at_cl(cl_polar, cd_polar, cl_target, alpha_grid):
 
     # Do not take values past stall
     if cl_target >= cl_branch[-1]:
-        return cd_branch[-1], 0.0
+        return cd_branch[-1]
     if cl_target <= cl_branch[0]:
-        return cd_branch[0], 0.0
+        return cd_branch[0]
 
-    return float(interp(cl_target)), float(interp(cl_target, 1))
+    return float(interp(cl_target))
 
 
-class SurfaceProfileDrag(om.ExplicitComponent):
+class SectionProfileDrag(om.ExplicitComponent):
     """
-    Profile drag coefficient of one lifting surface from NeuralFoil polars.
+    Section profile drag cd of every strip of one lifting surface, from NeuralFoil
+    polars read at the strip's cl (scipy PCHIP through the attached branch).
+
+    Derivatives: finite differences. The cd(cl) lookup goes through scipy's
+    PchipInterpolator and the flap geometry through AeroSandbox, neither of which
+    takes complex numbers. Every strip only depends on its own cl and chord, so
+    ONE extra evaluation with all strips perturbed at once gives the whole diagonal.
     """
 
     def initialize(self):
@@ -57,43 +63,38 @@ class SurfaceProfileDrag(om.ExplicitComponent):
         # Alpha grid the polar is sampled on (same as StallMargin by default)
         self.options.declare("alpha_grid", types=np.ndarray, default=np.arange(-20.0, 22.0 + 1e-9, 0.5))
 
-        # FD steps: relative in Re, absolute in deflection [deg] and hinge [x/c]
-        self.options.declare("fd_rel_Re", types=float, default=1e-4)
+        # FD steps: absolute in cl, relative in chord and V, absolute in deflection [deg] and hinge [x/c]
+        self.options.declare("fd_cl", types=float, default=1e-6)
+        self.options.declare("fd_rel", types=float, default=1e-4)
         self.options.declare("fd_deflection", types=float, default=1e-3)
         self.options.declare("fd_hinge", types=float, default=1e-4)
-
 
     def setup(self):
         n = len(self.options["deflected"])
 
         self.add_input("cl", shape=n, desc="Strip lift coefficient from OptVL")
         self.add_input("chord", shape=n, units="m", desc="Strip chord")
-        self.add_input("area", shape=n, units="m**2", desc="Strip area")
         self.add_input("V", val=20.0, units="m/s", desc="Flight speed")
         self.add_input("deflection", val=0.0, units="deg", desc="Control surface deflection")
         self.add_input("hinge_x", val=0.75, desc="Control surface hinge x/c")
-        self.add_input("Sref", val=1.0, units="m**2", desc="Reference area")
 
         self.add_output("cd", shape=n, desc="Section profile drag of each strip")
-        self.add_output("CDp", desc="Profile drag coefficient of the surface (both halves)")
 
         diag = np.arange(n)
         self.declare_partials("cd", ["cl", "chord"], rows=diag, cols=diag)
         self.declare_partials("cd", ["V", "deflection", "hinge_x"])
-        self.declare_partials("CDp", "*")
 
-
-    def _section_cd(self, cl, Re, deflection, hinge_x):
+    def _section_cd(self, cl, chord, V, deflection, hinge_x):
         """
-        Section cd (and dcd/dcl) of every strip at its own cl and Re.
+        Section cd of every strip at its own cl and Reynolds number.
         """
         airfoil = self.options["airfoil"]
         deflected = self.options["deflected"]
         alpha_grid = self.options["alpha_grid"]
         n_alpha = len(alpha_grid)
 
+        Re = self.options["rho"] * V * chord / self.options["mu"]
         cd = np.zeros(len(Re))
-        dcd_dcl = np.zeros(len(Re))
 
         # One batched NeuralFoil call per airfoil shape (clean / deflected)
         groups = [(~deflected, airfoil_with_control(airfoil, 0.0, hinge_x)),
@@ -116,66 +117,72 @@ class SurfaceProfileDrag(om.ExplicitComponent):
             # Read each strip's polar at its own cl
             strip_index = np.flatnonzero(mask)
             for k, i in enumerate(strip_index):
-                cd[i], dcd_dcl[i] = polar_cd_at_cl(cl_polars[k], cd_polars[k], cl[i], alpha_grid)
+                cd[i] = polar_cd_at_cl(cl_polars[k], cd_polars[k], cl[i], alpha_grid)
 
-        return cd, dcd_dcl
+        return cd
 
-    def _reynolds(self, inputs):
-        return self.options["rho"] * inputs["V"][0] * inputs["chord"] / self.options["mu"]
-
+    @staticmethod
+    def _values(inputs):
+        return {"cl": inputs["cl"], "chord": inputs["chord"], "V": inputs["V"][0],
+                "deflection": inputs["deflection"][0], "hinge_x": inputs["hinge_x"][0]}
 
     def compute(self, inputs, outputs):
-        Re = self._reynolds(inputs)
-        cd, _ = self._section_cd(inputs["cl"], Re, inputs["deflection"][0], inputs["hinge_x"][0])
-
-        outputs["cd"] = cd
-        outputs["CDp"] = 2.0 * np.sum(cd * inputs["area"]) / inputs["Sref"][0]
-
+        outputs["cd"] = self._section_cd(**self._values(inputs))
 
     def compute_partials(self, inputs, partials):
-        """
-        Compute partial derivatives
-        """
         opt = self.options
-        cl = inputs["cl"]
-        chord = inputs["chord"]
-        area = inputs["area"]
-        V = inputs["V"][0]
-        deflection = inputs["deflection"][0]
-        hinge_x = inputs["hinge_x"][0]
-        Sref = inputs["Sref"][0]
-        Re = self._reynolds(inputs)
+        x = self._values(inputs)
+        base = self._section_cd(**x)
 
-        # dcd/dcl comes from the PCHIP interpolant itself
-        cd, dcd_dcl = self._section_cd(cl, Re, deflection, hinge_x)
+        # Forward differences. cl and chord: all strips perturbed at once (independent)
+        steps = {"cl": opt["fd_cl"],
+                 "chord": opt["fd_rel"] * x["chord"],
+                 "V": opt["fd_rel"] * x["V"],
+                 "deflection": opt["fd_deflection"],
+                 "hinge_x": opt["fd_hinge"]}
+        for name, step in steps.items():
+            perturbed = self._section_cd(**{**x, name: x[name] + step})
+            partials["cd", name] = (perturbed - base) / step
 
-        # The polar's dependence on Re, deflection and hinge: finite differences
-        dRe = opt["fd_rel_Re"] * Re
-        dcd_dRe = (self._section_cd(cl, Re + dRe, deflection, hinge_x)[0] - cd) / dRe
-        dcd_dchord = dcd_dRe * Re / chord   # Re = rho V c / mu
-        dcd_dV = dcd_dRe * Re / V
 
-        h = opt["fd_deflection"]
-        dcd_ddefl = (self._section_cd(cl, Re, deflection + h, hinge_x)[0] - cd) / h
+class SurfaceProfileDrag(om.Group):
+    """
+    Profile drag coefficient of one lifting surface from NeuralFoil polars:
 
-        h = opt["fd_hinge"]
-        dcd_dhinge = (self._section_cd(cl, Re, deflection, hinge_x + h)[0] - cd) / h
+        sections : SectionProfileDrag, cd of every strip (finite differences)
+        total    : CDp = 2 * sum(cd * area) / Sref, both halves (complex step)
 
-        partials["cd", "cl"] = dcd_dcl
-        partials["cd", "chord"] = dcd_dchord
-        partials["cd", "V"] = dcd_dV
-        partials["cd", "deflection"] = dcd_ddefl
-        partials["cd", "hinge_x"] = dcd_dhinge
+    Inputs : cl, chord, area, V, deflection, hinge_x, Sref
+    Outputs: cd, CDp
+    """
 
-        # --- CDp = 2 * sum(cd * area) / Sref  (chain rule) --- #
-        k = 2.0 / Sref
-        partials["CDp", "cl"] = k * area * dcd_dcl
-        partials["CDp", "chord"] = k * area * dcd_dchord
-        partials["CDp", "area"] = k * cd
-        partials["CDp", "V"] = k * np.sum(area * dcd_dV)
-        partials["CDp", "deflection"] = k * np.sum(area * dcd_ddefl)
-        partials["CDp", "hinge_x"] = k * np.sum(area * dcd_dhinge)
-        partials["CDp", "Sref"] = -2.0 * np.sum(cd * area) / Sref**2
+    def initialize(self):
+        self.options.declare("airfoil", types=asb.Airfoil, recordable=False, desc="Undeflected airfoil")
+        self.options.declare("deflected", types=np.ndarray, desc="Bool mask: strips with the control surface")
+        self.options.declare("nf_options", types=dict, default={"model_size": "large", "n_crit": 9.0})
+        self.options.declare("rho", types=float, default=1.225, desc="Air density [kg/m^3]")
+        self.options.declare("mu", types=float, default=1.81206e-5, desc="Dynamic viscosity [Pa s]")
+
+    def setup(self):
+        opt = self.options
+        n = len(opt["deflected"])
+
+        self.add_subsystem(
+            "sections",
+            SectionProfileDrag(airfoil=opt["airfoil"], deflected=opt["deflected"],
+                               nf_options=opt["nf_options"], rho=opt["rho"], mu=opt["mu"]),
+            promotes=["*"],
+        )
+        self.add_subsystem(
+            "total",
+            om.ExecComp("CDp = 2.0 * sum(cd * area) / Sref",
+                        CDp={"desc": "Profile drag coefficient of the surface (both halves)"},
+                        cd={"shape": n},
+                        area={"shape": n, "units": "m**2"},
+                        Sref={"val": 1.0, "units": "m**2"},
+                        has_diag_partials=False),
+            promotes=["*"],
+        )
 
 
 class DragBuildup(om.ExplicitComponent):

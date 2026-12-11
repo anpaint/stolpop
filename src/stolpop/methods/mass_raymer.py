@@ -1,12 +1,13 @@
 import numpy as np
 import openmdao.api as om
-import jax.numpy as jnp
 
 """Editing Mass Function with Raymer General Aviation Weights to See if Constrains the Span More"""
 
-class MassProperties(om.JaxExplicitComponent):
+class MassProperties(om.ExplicitComponent):
     """
     Mass properties class
+
+    Derivatives: complex step.
     """
 
     def initialize(self):
@@ -64,21 +65,8 @@ class MassProperties(om.JaxExplicitComponent):
         self.add_output("wing_mass", desc ="Wing Mass", units = "kg")
         self.add_output("wing_x_cg", desc ="Wing Cg Location", units = "m")
 
-    def get_self_statics(self): 
-            return (
-            self.options["wing_x_offset"],
-            self.options["tail_x_offset"],
-            self.options["airplane_x_cg"],
-            self.options["N_z" ],
-            self.options["m_fw"],
-            self.options["m_dg"],
-            self.options["m_en"],
-            self.options["S_f" ],
-            self.options["D"   ],
-            self.options["L"   ],
-            self.options["t_c" ],
-            self.options["rho_cruise"   ],
-            )
+        self.declare_partials("*", "*", method="cs")
+
 
     def _surface_area(self, xles, yles, chords):
             """
@@ -105,12 +93,18 @@ class MassProperties(om.JaxExplicitComponent):
                       + B*vol)
     
 
-            x_cg = jnp.sum(moment) / jnp.sum(vol)
-            area = 2.0*jnp.sum(0.5*(chords[1:] + c1)*dy)
+            x_cg = np.sum(moment) / np.sum(vol)
+            area = 2.0*np.sum(0.5*(chords[1:] + c1)*dy)
     
             return x_cg, area
     
-    def compute_primal(self,v_cruise,xles, yles, chords,taper_ratio, c_4_sweep,span,tail_xles,tail_yles ,tail_chords, tail_taper_ratio, tail_c_4_sweep, x_cg_offset ):
+    def compute(self, inputs, outputs):
+        (v_cruise, xles, yles, chords, taper_ratio, c_4_sweep, span, tail_xles, tail_yles,
+         tail_chords, tail_taper_ratio, tail_c_4_sweep, x_cg_offset) = (
+            inputs[name] for name in ("v_cruise", "xles", "yles", "chords", "taper_ratio",
+                                      "c_4_sweep", "span", "tail_xles", "tail_yles", "tail_chords",
+                                      "tail_taper_ratio", "tail_c_4_sweep", "x_cg_offset"))
+
         # Call Self Options
         o = self.options
 
@@ -171,14 +165,14 @@ class MassProperties(om.JaxExplicitComponent):
 
         q = q*pa_to_psf
 
-        sweep = jnp.deg2rad(c_4_sweep)
-        tail_sweep = jnp.deg2rad(tail_c_4_sweep)
+        sweep = c_4_sweep * np.pi / 180.0
+        tail_sweep = tail_c_4_sweep * np.pi / 180.0
         # NOTE: Increasing the S_w Exponent by a little (0.758 OG)
-        W_wing   = 0.036 * S_w ** 0.758 * W_fw**0.0035 * (AR / (jnp.cos(sweep)**2)) **0.6 * q**0.006 * taper_ratio**0.04 * (100*t_c / jnp.cos(sweep))**-0.3 * (N_z * W_dg)**0.49
+        W_wing   = 0.036 * S_w ** 0.758 * W_fw**0.0035 * (AR / (np.cos(sweep)**2)) **0.6 * q**0.006 * taper_ratio**0.04 * (100*t_c / np.cos(sweep))**-0.3 * (N_z * W_dg)**0.49
         # Horizontal tail (Raymer eq. 15.47): the thickness and aspect-ratio
         # terms use the TAIL sweep and the TAIL aspect ratio (NACA 0012: t/c = 0.12)
         t_c_hstab = 0.12
-        W_hstab  = 0.016 * (N_z* W_dg)**0.414 * q**0.168 * S_ht**0.896 * (100*t_c_hstab / jnp.cos(tail_sweep))**-0.12 * (2*AR_ht / (jnp.cos(tail_sweep)**2))**0.043 * tail_taper_ratio **-0.02
+        W_hstab  = 0.016 * (N_z* W_dg)**0.414 * q**0.168 * S_ht**0.896 * (100*t_c_hstab / np.cos(tail_sweep))**-0.12 * (2*AR_ht / (np.cos(tail_sweep)**2))**0.043 * tail_taper_ratio **-0.02
 
     
 
@@ -200,15 +194,11 @@ class MassProperties(om.JaxExplicitComponent):
 
         # (The x offsets were already added to wing_x and t_x above)
 
-        x_cg = jnp.atleast_1d(
-            (m_wing*wing_x + m_hstab*t_x + (m_fuse + m_engine)*fus_x) / m_total
-            ) + x_cg_offset       
-        weight = jnp.atleast_1d(m_total*g)
-        area = jnp.atleast_1d(S_w)
-        tail_area = jnp.atleast_1d(S_ht)
-        tail_mass = jnp.atleast_1d(m_hstab)
-        tail_x_cg = jnp.atleast_1d(t_x)
-        wing_mass = jnp.atleast_1d(m_wing)
-        wing_x_cg = jnp.atleast_1d(wing_x)
-
-        return x_cg, weight, area, tail_area, tail_mass, tail_x_cg, wing_mass, wing_x_cg
+        outputs["x_cg"] = (m_wing*wing_x + m_hstab*t_x + (m_fuse + m_engine)*fus_x) / m_total + x_cg_offset
+        outputs["weight"] = m_total*g
+        outputs["area"] = S_w
+        outputs["tail_area"] = S_ht
+        outputs["tail_mass"] = m_hstab
+        outputs["tail_x_cg"] = t_x
+        outputs["wing_mass"] = m_wing
+        outputs["wing_x_cg"] = wing_x
