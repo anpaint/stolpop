@@ -9,7 +9,7 @@ Block colors:
 Writes stol_xdsm.tex / .tikz and, with pdflatex on the PATH, stol_xdsm.pdf to
 scripts/results/xdsm/.
 
-    python scripts/xdsm.py
+    python scripts/plotting/xdsm.py
 
 The model has no coupling loops (every analysis only uses outputs of the ones
 before it), so the diagram is the optimizer driving one feed-forward chain.
@@ -21,7 +21,7 @@ from pathlib import Path
 
 from pyxdsm.XDSM import XDSM, OPT, FUNC, LEFT
 
-OUT_DIR = Path(__file__).resolve().parent / "results" / "xdsm"
+OUT_DIR = Path(__file__).resolve().parents[1] / "results" / "xdsm"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 NAME = "stol_xdsm"
 

@@ -6,15 +6,14 @@ build-backend = "setuptools.build_meta"
 name = "stolpop"
 version = "0.1.0"
 dependencies = [
-    "numpy",
-    "matplotlib",
-    "NeuralFoil",
-    "optvl",
-    "AeroSandbox",
-    "pandas",
-    "SciPy",
-    "openmdao",
-    "pyxdsm",
+    "numpy>=2.5.1",
+    "matplotlib>=3.11.1",
+    "NeuralFoil>=0.3.3",
+    "optvl>=2.5.0",
+    "AeroSandbox>=4.2.10",
+    "SciPy>=1.18.0",
+    "openmdao>=3.45.1",
+    "pyxdsm>=2.3.2",
 ]
 
 [tool.setuptools.packages.find]

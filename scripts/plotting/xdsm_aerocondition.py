@@ -6,7 +6,7 @@ no liftoff speed or stall margins (V is an input there) and the flap is retracte
 Writes aerocondition_xdsm.tex and, with pdflatex on the PATH, aerocondition_xdsm.pdf
 to scripts/results/xdsm/.
 
-    python scripts/xdsm_aerocondition.py
+    python scripts/plotting/xdsm_aerocondition.py
 """
 
 import os
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from pyxdsm.XDSM import XDSM, FUNC, LEFT
 
-OUT_DIR = Path(__file__).resolve().parent / "results" / "xdsm"
+OUT_DIR = Path(__file__).resolve().parents[1] / "results" / "xdsm"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 x = XDSM(use_sfmath=False)

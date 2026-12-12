@@ -25,7 +25,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 
 # The model's NeuralFoil tools, straight from the stolpop package
-sys.path.insert(0, str(HERE.parent / "stolpop" / "src"))
+sys.path.insert(0, str(HERE.parents[1] / "src"))
 from stolpop.methods.airfoil_with_control import airfoil_with_control
 from stolpop.methods.run_neuralfoil import run_neuralfoil
 from stolpop.methods.first_stall_indices import first_stall_indices

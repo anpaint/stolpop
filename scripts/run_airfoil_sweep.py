@@ -304,7 +304,7 @@ def lift_distribution_case(name):
     2x2 figure of plot_lift_distribution.py (with elliptic) to <case>/lift_distribution.png
     and the curves to <case>/lift_distribution.npz for the comparison plot.
     """
-    from plot_lift_distribution import run_saved_design, plot_lift_distribution, full_span
+    from plotting.plot_lift_distribution import run_saved_design, plot_lift_distribution, full_span
 
     prob = run_saved_design(OUT_DIR / name, copy.deepcopy(problem_options),
                             case_stol_options(name), copy.deepcopy(solver_options))

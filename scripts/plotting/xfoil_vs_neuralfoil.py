@@ -7,7 +7,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 
-sys.path.insert(0, str(HERE.parent / "stolpop" / "src"))
+sys.path.insert(0, str(HERE.parents[1] / "src"))
 from stolpop.methods.polar_cd_at_cl import polar_cd_at_cl
 from stolpop.methods.first_stall_indices import first_stall_indices
 

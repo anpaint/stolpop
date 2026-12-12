@@ -15,6 +15,7 @@ File: stolpop/scripts/run_airfoil_sweep.py
 # NeuralFoil comparison plots
 File: stolpop/scripts/plotting/flap_confidence_map.py
 File: stolpop/scripts/plotting/xfoil_vs_neuralfoil.py
+Make sure xfoil.exe is in the folder to run. It is not included here since it is its own common model.
 
 # Main class code
 File: stolpop/src/stolpop/problem.py
